@@ -59,3 +59,30 @@ export function formatShortTime(epochSec: number): string {
     minute: '2-digit',
   });
 }
+
+/**
+ * Short axis tick for a rate in bits/s. Unlike `formatRateText`, units are
+ * abbreviated (`12K`, `1.2M`) and the scale adapts below 1 Mbps, so a quiet
+ * link's ticks never collapse into a column of identical `0.0M` labels.
+ */
+export function formatRateTick(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return '0';
+  const mbps = bps / 1_000_000;
+  if (mbps >= 1) return `${mbps >= 10 ? String(Math.round(mbps)) : mbps.toFixed(1)}M`;
+  const kbps = bps / 1_000;
+  if (kbps >= 1) return `${kbps >= 10 ? String(Math.round(kbps)) : kbps.toFixed(1)}K`;
+  return String(Math.round(bps));
+}
+
+/**
+ * Time label with seconds. Live samples arrive one per second, so minute-only
+ * labels repeat identically across a whole chart; seconds keep them distinct.
+ */
+export function formatShortTimeSeconds(epochSec: number): string {
+  if (!Number.isFinite(epochSec) || epochSec <= 0) return '—';
+  return new Date(epochSec * 1000).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}

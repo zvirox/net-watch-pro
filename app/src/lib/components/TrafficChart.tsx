@@ -5,7 +5,7 @@ import {
     getLinearEChartsOption,
     lineAreaGradient,
 } from './linear/echarts-linear-theme';
-import { formatBytes } from '$lib/utils/format';
+import { formatBytes, formatRateTick } from '$lib/utils/format';
 
 export interface TrafficChartPoint {
     label: string;
@@ -28,11 +28,7 @@ function detectDarkTheme(): boolean {
 }
 
 function formatYAxisValue(val: number, unit: 'bytes' | 'rate'): string {
-    if (unit === 'rate') {
-        if (val <= 0) return '0';
-        const mbps = val / 1_000_000;
-        return mbps >= 10 ? `${Math.round(mbps)}M` : `${mbps.toFixed(1)}M`;
-    }
+    if (unit === 'rate') return formatRateTick(val);
     return formatBytes(val);
 }
 

@@ -10,7 +10,7 @@ import {
 } from '$lib/components/linear';
 import { TrafficChart } from '$lib/components/charts';
 import { useDaemonStore, type LiveConnectionRow } from '$lib/stores/useDaemonStore';
-import { formatBytes, formatRateText, formatShortTime } from '$lib/utils/format';
+import { formatBytes, formatRateText, formatShortTimeSeconds } from '$lib/utils/format';
 
 const LIVE_RANGE_OPTIONS = ['1W', '1M', '3W', 'YTD', 'Total'];
 
@@ -50,7 +50,7 @@ export const Live: React.FC = () => {
     };
 
     const chartData = rateHistory.slice(-24).map((sample) => ({
-        label: formatShortTime(sample.ts),
+        label: formatShortTimeSeconds(sample.ts),
         down: sample.down_bps,
         up: sample.up_bps,
     }));
