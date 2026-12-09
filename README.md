@@ -68,9 +68,9 @@
 <br />
 
 <p align="center">
-  <img src=".github/assets/screenshots/hero-preview.svg" alt="Net Watch Pro live speed and per-app data dashboard preview placeholder" width="100%" />
+  <img src=".github/assets/screenshots/dashboard.png" alt="Net Watch Pro Dashboard showing download and upload rates, a throughput and usage chart, and an app usage split recorded on a local Linux machine" width="100%" />
   <br />
-  <sub><b>Screenshot placeholder.</b> Net Watch Pro live speed monitor showing 1 Hz sparklines, per-app attribution, and local SQLite history.</sub>
+  <sub>Net Watch Pro Dashboard with live throughput and per-application accounting (screenshot from a local machine).</sub>
 </p>
 
 ---
@@ -88,26 +88,38 @@ Net Watch Pro runs purely on your Linux computer. A lightweight background daemo
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-1.svg" alt="Live 1 Hz speed graph placeholder" width="100%" /><br />
-      <strong>Live 1 Hz Speed Monitor</strong><br />
-      Follow download and upload rates second by second with smooth 60-second sparklines in Mbps or MB/s.
+      <img src=".github/assets/screenshots/live.png" alt="Net Watch Pro Live view showing the real-time live bandwidth graph with download and upload, a search field, and a protocol filter" width="100%" /><br />
+      <strong>Live Bandwidth</strong><br />
+      Follow download and upload in real time, with search by app, IP or host and a protocol filter.
     </td>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-2.svg" alt="Per-application bandwidth usage placeholder" width="100%" /><br />
+      <img src=".github/assets/screenshots/apps.png" alt="Net Watch Pro Apps view showing a table of applications with received and sent bytes, traffic share, and live speed sorted by total usage" width="100%" /><br />
       <strong>Per-Application Attribution</strong><br />
-      Pinpoint exactly which app is transferring data right now using fast Linux eBPF socket inspection.
+      See received, sent and traffic-share per application over the selected period.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-3.svg" alt="90-day SQLite bandwidth history placeholder" width="100%" /><br />
-      <strong>90-Day Local Usage History</strong><br />
-      Inspect bandwidth summaries by hour, day, week, or month stored locally inside SQLite.
+      <img src=".github/assets/screenshots/history.png" alt="Net Watch Pro History view showing a usage history chart, search by app name, remote host, port and protocol filters, and a timestamped connection table" width="100%" /><br />
+      <strong>Local Usage History</strong><br />
+      Browse local SQLite connection history and endpoint aggregates, with CSV export on Pro.
     </td>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-4.svg" alt="Active network connections table placeholder" width="100%" /><br />
-      <strong>Active Connections Inspector</strong><br />
-      Browse active remote IP addresses, ports, and protocols for any running Linux application.
+      <img src=".github/assets/screenshots/diagnostics.png" alt="Net Watch Pro System Diagnostics view showing health checks, database size, retention window, rejected UID connects, and a daemon event log" width="100%" /><br />
+      <strong>System Diagnostics</strong><br />
+      Check collector and database health, retention, and recent daemon events in one place.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/assets/screenshots/settings.png" alt="Net Watch Pro Settings view showing live speed unit and default usage range options under Units and Defaults" width="100%" /><br />
+      <strong>Settings</strong><br />
+      Configure local daemon behaviour, budgets, interfaces, and display units.
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/assets/screenshots/pro-license.png" alt="Net Watch Pro Pro License dialog listing multi-filter connection history search, CSV and JSON export, and extended retention, with an offline license key field" width="100%" /><br />
+      <strong>Optional Offline Pro License</strong><br />
+      Advanced filters, exports and longer retention, verified locally with an offline key.
     </td>
   </tr>
 </table>
