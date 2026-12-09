@@ -398,6 +398,22 @@ async fn sample_loop(
     }
 }
 
+/// Emit the bytes already attributed when a flow is first seen. A short-lived
+/// flow (e.g. one DNS query) may never change again before it closes, and
+/// without this its episode would persist as 0 bytes (Stage 0 screenshot fix).
+fn send_initial_bytes(episodes: &LiveEventSender, key: u64, flow: &Flow, now: u64) {
+    if flow.bytes_up > 0 || flow.bytes_down > 0 || flow.packets_up > 0 || flow.packets_down > 0 {
+        episodes.send(EpisodeEvent::Bytes {
+            key,
+            bytes_up: flow.bytes_up,
+            bytes_down: flow.bytes_down,
+            packets_up: u64::from(flow.packets_up),
+            packets_down: u64::from(flow.packets_down),
+            at: now,
+        });
+    }
+}
+
 /// Turn the BPF per-socket flow map into episode events for the live service.
 ///
 /// `Bytes` values are absolute counters (the episode store clamps regressions),
@@ -456,6 +472,7 @@ async fn process_flows(
                 interface_id: None,
                 at: now,
             }));
+            send_initial_bytes(episodes, *cookie, flow, now);
             state.insert(
                 *cookie,
                 FlowEpisode {
@@ -466,7 +483,7 @@ async fn process_flows(
                     seen_at: now,
                 },
             );
-            continue; // first Bytes arrive on the next tick
+            continue;
         }
         let Some(entry) = state.get_mut(cookie) else {
             continue;
