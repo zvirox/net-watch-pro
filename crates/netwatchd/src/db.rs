@@ -17,9 +17,11 @@ use thiserror::Error;
 /// Database-layer errors (ARCHITECTURE.md §7.1: typed errors per crate).
 #[derive(Debug, Error)]
 pub enum DbError {
-    /// Opening the database file failed (unwritable dir, corruption).
-    #[error("cannot open database: {0}")]
-    Open(#[from] sqlx::Error),
+    /// A pooled SQLite operation failed (open, query, or transaction). Runtime
+    /// failures such as `database is locked` surface through this variant too,
+    /// so the message must not claim the database merely failed to open.
+    #[error("database operation failed: {0}")]
+    Sqlx(#[from] sqlx::Error),
     /// The database holds migrations this binary does not know (newer
     /// daemon previously ran here) — refuse to start (DATABASE.md §8).
     #[error("schema version mismatch (newer than this build); refusing to start: {0}")]
@@ -117,6 +119,22 @@ pub async fn persist_episodes(
     if rows.is_empty() {
         return Ok(());
     }
+    // One transaction per chunk, not per batch [HYPOTHESIS]: a single large
+    // flush transaction holds SQLite's write lock while every row awaits, so
+    // the sampler/checkpoint writers stall past busy_timeout under load
+    // (observed 2026-12-08: `database is locked` bursts). Chunking bounds the
+    // lock hold per transaction; a failed chunk still rolls back atomically
+    // and the writer's next absolute upsert recovers the remaining rows.
+    for chunk in rows.chunks(32) {
+        persist_episode_chunk(pool, chunk).await?;
+    }
+    Ok(())
+}
+
+async fn persist_episode_chunk(
+    pool: &SqlitePool,
+    rows: &[netwatch_core::episode::EpisodeRow],
+) -> Result<(), DbError> {
     let mut tx = pool.begin().await?;
     for row in rows {
         sqlx::query(
