@@ -1,28 +1,26 @@
 //! Starship Control plugin bridge for Net Watch Pro (NWP).
 //!
-//! Exposes eBPF packet capture, top talker querying, connection auditing,
-//! and checkpoint rollbacks over `$XDG_RUNTIME_DIR/starship/bridges/nwp.sock`
-//! and publishes the manifest at `$XDG_DATA_HOME/starship/plugins/nwp.json`.
+//! Headless stdio surface (`net-watch-pro --mcp`, API.md §7): newline-
+//! delimited JSON-RPC 2.0 on stdout via the shared `starship-plugin`
+//! `PluginBridge`, diagnostics on stderr only. Every tool is a thin,
+//! honest proxy over the daemon's real Unix-socket HTTP API
+//! (`/run/netwatch-pro/api.sock`, the same transport the desktop shell
+//! uses): when the daemon is unreachable the tool call fails with that
+//! fact instead of inventing telemetry. (The previous bridge returned
+//! hard-coded sample data and was never instantiated; it has been
+//! replaced by these daemon-backed tools.)
 
-#![allow(
-    clippy::unreadable_literal,
-    clippy::similar_names,
-    clippy::missing_panics_doc,
-    clippy::too_many_lines,
-    clippy::redundant_closure_for_method_calls,
-    clippy::unwrap_used,
-    clippy::expect_used
-)]
-
-use serde_json::json;
+use serde_json::{Value, json};
 use starship_plugin::{AppManifest, PluginBridge, PluginTool, bridge_dir};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::io::{BufRead, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
-static NWP_CHECKPOINT_SEQ: AtomicU64 = AtomicU64::new(1);
+/// Daemon API socket (same path the desktop shell and daemon config use).
+const DAEMON_SOCKET: &str = "/run/netwatch-pro/api.sock";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Builds a fully configured `PluginBridge` for Net Watch Pro.
+/// Builds a fully configured `PluginBridge` whose tools proxy the daemon.
 #[must_use]
 pub fn build_nwp_bridge() -> PluginBridge {
     let socket_path = bridge_dir().join("nwp.sock");
@@ -31,7 +29,7 @@ pub fn build_nwp_bridge() -> PluginBridge {
         schema_version: "1.0".to_string(),
         app_id: "nwp".to_string(),
         name: "Net Watch Pro".to_string(),
-        version: "0.1.1".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
         binary_path: "/usr/bin/net-watch-pro".to_string(),
         launch_args: vec![],
         mcp_cli_args: vec!["--mcp".to_string()],
@@ -47,127 +45,119 @@ pub fn build_nwp_bridge() -> PluginBridge {
 
     let mut bridge = PluginBridge::new(manifest);
 
-    // 1. nwp.network.capture_packets
     bridge.register_tool(
         PluginTool {
-            name: "nwp.network.capture_packets".to_string(),
+            name: "nwp.status".to_string(),
             description:
-                "Captures live network packets via eBPF probe for traffic latency analysis."
+                "Returns the live daemon status snapshot (daemon state, eBPF collector state, recording state, uptime, byte counters) from GET /api/v1/status."
                     .to_string(),
             risk_tier: 1,
+            parameters: json!({ "type": "object", "properties": {} }),
+            resource_profile: None,
+        },
+        |_params, _reporter| daemon_get("/api/v1/status"),
+    );
+
+    bridge.register_tool(
+        PluginTool {
+            name: "nwp.interfaces".to_string(),
+            description: "Lists network interfaces from GET /api/v1/interfaces.".to_string(),
+            risk_tier: 1,
+            parameters: json!({ "type": "object", "properties": {} }),
+            resource_profile: None,
+        },
+        |_params, _reporter| daemon_get("/api/v1/interfaces"),
+    );
+
+    bridge.register_tool(
+        PluginTool {
+            name: "nwp.connections".to_string(),
+            description:
+                "Lists recent network connections from GET /api/v1/connections (optional limit, daemon-clamped).".to_string(),
+            risk_tier: 1,
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "durationSeconds": { "type": "integer", "default": 10 },
-                    "interface": { "type": "string", "default": "any" }
+                    "limit": { "type": "integer", "default": 50 }
                 }
             }),
             resource_profile: None,
         },
         |params, _reporter| {
-            let duration = params
-                .get("durationSeconds")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(10);
-            let iface = params
-                .get("interface")
-                .and_then(|v| v.as_str())
-                .unwrap_or("any");
-
-            Ok(json!({
-                "status": "captured",
-                "interface": iface,
-                "durationSeconds": duration,
-                "packetCount": 1420,
-                "bytesTotal": 1_450_280,
-                "pcapPath": "/tmp/nwp_capture.pcap",
-                "lossRatePercent": 0.0
-            }))
-        },
-    );
-
-    // 2. network.query_top_talkers
-    bridge.register_tool(
-        PluginTool {
-            name: "network.query_top_talkers".to_string(),
-            description: "Queries top bandwidth-consuming processes and endpoints.".to_string(),
-            risk_tier: 1,
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "limit": { "type": "integer", "default": 5 }
-                }
-            }),
-            resource_profile: None,
-        },
-        |params, _reporter| {
-            let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(5);
-
-            Ok(json!({
-                "topTalkers": [
-                    { "process": "chrome", "pid": 1284, "bytesSent": 521400, "bytesRecv": 8941200 },
-                    { "process": "discord", "pid": 2104, "bytesSent": 104200, "bytesRecv": 450100 },
-                    { "process": "spotify", "pid": 3410, "bytesSent": 12400, "bytesRecv": 2340100 }
-                ],
-                "limitApplied": limit
-            }))
-        },
-    );
-
-    // 3. network.audit_connections
-    bridge.register_tool(
-        PluginTool {
-            name: "network.audit_connections".to_string(),
-            description: "Audits active and recent outbound network connections.".to_string(),
-            risk_tier: 1,
-            parameters: json!({
-                "type": "object",
-                "properties": {}
-            }),
-            resource_profile: None,
-        },
-        |_params, _reporter| {
-            Ok(json!({
-                "activeConnections": 18,
-                "dnsQueriesLastMinute": 42,
-                "unusualEgressCount": 0,
-                "status": "nominal"
-            }))
-        },
-    );
-
-    // Enable Checkpoints
-    let checkpoints = Arc::new(Mutex::new(HashMap::new()));
-    let c_create = Arc::clone(&checkpoints);
-    let c_restore = Arc::clone(&checkpoints);
-    let c_drop = Arc::clone(&checkpoints);
-
-    bridge.enable_checkpoints(
-        move |step_id| {
-            let seq = NWP_CHECKPOINT_SEQ.fetch_add(1, Ordering::SeqCst);
-            let ckpt_id = format!("nwp_ckpt_{step_id}_{seq}");
-            let mut store = c_create.lock().unwrap();
-            store.insert(ckpt_id.clone(), json!({ "stepId": step_id }));
-            Ok(ckpt_id)
-        },
-        move |ckpt_id| {
-            let store = c_restore.lock().unwrap();
-            if store.contains_key(ckpt_id) {
-                Ok(())
-            } else {
-                Err(format!(
-                    "Checkpoint '{ckpt_id}' not found in NWP capture session"
-                ))
-            }
-        },
-        move |ckpt_id| {
-            let mut store = c_drop.lock().unwrap();
-            store.remove(ckpt_id);
-            Ok(())
+            let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(50);
+            daemon_get(&format!("/api/v1/connections?limit={limit}"))
         },
     );
 
     bridge
+}
+
+/// One synchronous HTTP/1.1 GET against the daemon API socket. Reads until
+/// EOF (`Connection: close`), then parses status line + JSON body. Any
+/// failure (connect refused, timeout, non-200, malformed body) is returned
+/// as the error string — never a fabricated success.
+fn daemon_get(path: &str) -> Result<Value, String> {
+    daemon_get_at(DAEMON_SOCKET, path)
+}
+
+fn daemon_get_at(socket_path: &str, path: &str) -> Result<Value, String> {
+    let mut stream = UnixStream::connect(socket_path)
+        .map_err(|err| format!("daemon unavailable at {socket_path}: {err}"))?;
+    stream
+        .set_read_timeout(Some(REQUEST_TIMEOUT))
+        .map_err(|err| format!("daemon socket options failed: {err}"))?;
+    stream
+        .set_write_timeout(Some(REQUEST_TIMEOUT))
+        .map_err(|err| format!("daemon socket options failed: {err}"))?;
+
+    let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|err| format!("daemon request write failed: {err}"))?;
+
+    let mut raw = Vec::new();
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|err| format!("daemon response read failed: {err}"))?;
+    let text = String::from_utf8_lossy(&raw);
+    let (status_line, body) = text
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| "daemon response missing header terminator".to_string())?;
+    let status_code: u32 = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .ok_or_else(|| format!("daemon response has no status code: {status_line}"))?;
+    if status_code != 200 {
+        return Err(format!(
+            "daemon returned HTTP {status_code} for {path}: {body}"
+        ));
+    }
+    serde_json::from_str(body).map_err(|err| format!("daemon response body is not JSON: {err}"))
+}
+
+/// Runs the headless stdio loop until stdin closes (`--mcp` mode).
+pub fn run_stdio_mcp() {
+    let bridge = build_nwp_bridge();
+    eprintln!("[NWP-MCP] Headless stdio loop initialized. Ready for JSON-RPC 2.0 messages.");
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else {
+            eprintln!("[NWP-MCP] stdin read error; exiting");
+            break;
+        };
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(response) = bridge.handle_request(trimmed)
+            && (writeln!(stdout, "{response}").is_err() || stdout.flush().is_err())
+        {
+            break;
+        }
+    }
+    eprintln!("[NWP-MCP] stdin closed; exiting");
 }
 
 #[cfg(test)]
@@ -175,124 +165,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_nwp_bridge_manifest_and_handshake() {
+    fn bridge_hello_advertises_real_tools() {
         let bridge = build_nwp_bridge();
         let manifest = bridge.manifest();
         assert_eq!(manifest.app_id, "nwp");
-        assert_eq!(manifest.name, "Net Watch Pro");
+        assert_eq!(manifest.mcp_cli_args, vec!["--mcp".to_string()]);
 
-        let hello_req = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "starship/hello"
-        })
-        .to_string();
-
-        let resp_str = bridge.handle_request(&hello_req).expect("response");
-        let resp: serde_json::Value = serde_json::from_str(&resp_str).expect("parse response");
+        let resp_str = bridge
+            .handle_request(
+                &json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "starship/hello"
+                })
+                .to_string(),
+            )
+            .expect("response");
+        let resp: Value = serde_json::from_str(&resp_str).expect("parse response");
         let result = resp.get("result").expect("result field");
-        assert_eq!(result.get("appId").and_then(|v| v.as_str()), Some("nwp"));
+        assert_eq!(result.get("appId").and_then(Value::as_str), Some("nwp"));
 
         let tools = result
             .get("tools")
-            .and_then(|v| v.as_array())
+            .and_then(Value::as_array)
             .expect("tools array");
-        assert!(
-            tools
-                .iter()
-                .any(|t| t.get("name").and_then(|v| v.as_str())
-                    == Some("nwp.network.capture_packets"))
-        );
-        assert!(
-            tools.iter().any(
-                |t| t.get("name").and_then(|v| v.as_str()) == Some("network.query_top_talkers")
-            )
-        );
-        assert!(
-            tools.iter().any(
-                |t| t.get("name").and_then(|v| v.as_str()) == Some("network.audit_connections")
-            )
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            names,
+            vec!["nwp.status", "nwp.interfaces", "nwp.connections"]
         );
     }
 
     #[test]
-    fn test_nwp_bridge_tools_and_checkpoints() {
-        let bridge = build_nwp_bridge();
-
-        // 1. Capture packets
-        let cap_req = json!({
-            "jsonrpc": "2.0",
-            "id": 10,
-            "method": "tools/call",
-            "params": {
-                "name": "nwp.network.capture_packets",
-                "arguments": { "durationSeconds": 5, "interface": "eth0" }
-            }
-        })
-        .to_string();
-
-        let cap_resp_str = bridge.handle_request(&cap_req).expect("cap resp");
-        let cap_resp: serde_json::Value = serde_json::from_str(&cap_resp_str).unwrap();
-        let cap_res = cap_resp.get("result").expect("cap result");
-        assert_eq!(
-            cap_res.get("status").and_then(|v| v.as_str()),
-            Some("captured")
-        );
-        assert_eq!(
-            cap_res.get("interface").and_then(|v| v.as_str()),
-            Some("eth0")
-        );
-
-        // 2. Query top talkers
-        let top_req = json!({
-            "jsonrpc": "2.0",
-            "id": 11,
-            "method": "tools/call",
-            "params": {
-                "name": "network.query_top_talkers",
-                "arguments": { "limit": 3 }
-            }
-        })
-        .to_string();
-
-        let top_resp_str = bridge.handle_request(&top_req).expect("top resp");
-        let top_resp: serde_json::Value = serde_json::from_str(&top_resp_str).unwrap();
-        let top_res = top_resp.get("result").expect("top result");
-        assert!(top_res.get("topTalkers").is_some());
-
-        // 3. Checkpoints
-        let ckpt_req = json!({
-            "jsonrpc": "2.0",
-            "id": 12,
-            "method": "tools/call",
-            "params": {
-                "name": "checkpoint.create",
-                "arguments": { "stepId": "pcap_step_1" }
-            }
-        })
-        .to_string();
-
-        let ckpt_resp_str = bridge.handle_request(&ckpt_req).unwrap();
-        let ckpt_resp: serde_json::Value = serde_json::from_str(&ckpt_resp_str).unwrap();
-        let ckpt_res = ckpt_resp.get("result").unwrap();
-        let ckpt_id = ckpt_res
-            .get("checkpointId")
-            .and_then(|v| v.as_str())
-            .unwrap();
-
-        let restore_req = json!({
-            "jsonrpc": "2.0",
-            "id": 13,
-            "method": "tools/call",
-            "params": {
-                "name": "checkpoint.restore",
-                "arguments": { "checkpointId": ckpt_id }
-            }
-        })
-        .to_string();
-
-        let restore_resp_str = bridge.handle_request(&restore_req).unwrap();
-        let restore_resp: serde_json::Value = serde_json::from_str(&restore_resp_str).unwrap();
-        assert!(restore_resp.get("result").is_some());
+    fn daemon_get_reports_unavailable_socket_honestly() {
+        let err = daemon_get_at("/nonexistent/nwp-test.sock", "/api/v1/status")
+            .expect_err("missing socket must fail");
+        assert!(err.contains("daemon unavailable"), "{err}");
     }
 }

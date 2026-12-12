@@ -456,6 +456,13 @@ fn validate_api_path(path: &str) -> Result<&str, String> {
 }
 
 fn main() {
+    // Headless Starship MCP mode (API.md §7): JSON-RPC on stdout via the
+    // netwatch-api bridge; dispatched before any GUI/tray boot.
+    if std::env::args().any(|arg| arg == "--mcp") {
+        netwatch_api::starship_bridge::run_stdio_mcp();
+        return;
+    }
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())

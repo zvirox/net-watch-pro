@@ -1,6 +1,8 @@
 # Net Watch Pro — API.md (Local API Reference)
 
-**Version:** 1.8 · **Date:** 2026-11-20
+**Version:** 1.9 · **Date:** 2026-12-12
+
+**Version history:** 1.9 (2026-12-12): adds §7 Starship Control stdio bridge (`net-watch-pro --mcp`): `nwp.status`, `nwp.interfaces`, `nwp.connections` as honest proxies over the §2 daemon endpoints; manifest advertises `mcpCliArgs: ["--mcp"]`. (The previous fabricated in-memory bridge tools were removed.)
 **Source of truth:** `PRD.md` (features, freemium gating) · `ARCHITECTURE.md` §5.3 (transport contract) · `DATABASE.md` (tables) · `docs/decisions.md` (owner decisions D1a–D5a)
 
 **Version history:** 1.3.1 (2026-11-17): reference the offline license key wire format in `AUTH_SECURITY.md` §2.4. 1.3.0 (2026-11-17): document the A2 icon resource endpoint and the `deleted_at` field on app details for soft-deleted history views. 1.2.1 (2026-11-17): clarify that soft-deleted apps are excluded from U1 `top_apps` so A1 ranking matches the dashboard summary. 1.2 (2026-11-15): Unix-socket + peer-credential transport replaces loopback+token (F-06/D1a); usage_endpoint_day aggregate shape beyond raw window (F-02/D2a); /usage/summary returns total/attributed/unattributed (F-03/D3a); timezone/cycle behavior documented (F-04/D4a). 1.4 (2026-11-19): add the `net.rates` 1 Hz stream, the `speed_unit` setting and the honest `no_collector` status value (`docs/LIVE-THROUGHPUT-PLAN.md` Phase A). 1.5 (2026-11-19): add the in-memory 1-minute rate history endpoint and optional Wi-Fi signal/link fields on U3 (owner decisions L-OQ1/L-OQ4). 1.6 (2026-11-20): finalize the `live.apps` channel contract for Phase C (cgroup-id key, confidence, unattributed remainder). 1.7 (2026-11-20): expand S2 `drops` with real eBPF STATS counters; `live.apps` remainder computed from the same raw per-tick total as `net.rates`. 1.8 (2026-11-20): Phase D — `range` preset on U1/U2/U3/A1/A3, `15m` granularity, additive `range`/`cycle` data on U1, range-aware A1 usage, and the `range_default` setting; also documents the previously undocumented `budgets`/`state` fields on U1.
@@ -399,6 +401,7 @@ Rules: deltas replace by row `id` (keyed, not positional); server pushes at most
 | F3 | Export job state (E2) | In-memory job table (expires 10 min); results are `connections`/rollup projections. Not worth a DB table. |
 | F4 | `schema_migrations` (DATABASE.md §2.1) | Intentionally **never exposed** via the API — internal ledger; visible only through Diagnostics' version line. |
 | F5 | `usage/timeline` crossing the raw window | Merges live-aggregated `connections` (< 7 days) with `usage_rollup_*` (> 7 days) into one series — a read-time union, not a schema concept. |
+| F6 | §7 Starship stdio bridge tools (`nwp.status`, `nwp.interfaces`, `nwp.connections`) | External orchestration surface with no DB grain of its own: thin authenticated proxies over the §2 daemon endpoints (S1/I1/C1), so every value is the daemon's real answer or an honest daemon-unavailable error. |
 
 **Everything else maps directly:** every endpoint's PRD feature and DB table(s) are stated in its group header (§2.1–§2.8, §3).
 
@@ -424,6 +427,18 @@ Coverage check (every DATABASE table is served):
 - Binding like ARCHITECTURE.md §10: changes bump this file's version; `docs/api-contract.md` mirrors §1–§3 and drift fails CI.
 - New endpoints must enter the §5 traceability matrix (with a PRD feature reference) or carry a justified flag before implementation.
 - Error codes, status mapping (§1.3), pagination envelope (§1.4), and versioning (§1.6) are frozen for v1; extending them is a v2 decision.
+
+## 7. Starship Control stdio bridge (headless MCP)
+
+`net-watch-pro --mcp` serves newline-delimited JSON-RPC 2.0 on stdout (diagnostics on stderr) with no GUI boot, via the shared `starship-plugin` bridge in `crates/netwatch-api/src/starship_bridge.rs`. Methods: `starship/hello`, `tools/list`, `tools/call`, `ping` (unknown methods/tools → `-32601`). The manifest publishes `mcpCliArgs: ["--mcp"]`.
+
+| Tool | Tier | Daemon endpoint | Result |
+|---|---|---|---|
+| `nwp.status` | 1 | `GET /api/v1/status` (S1) | The daemon's status JSON verbatim |
+| `nwp.interfaces` | 1 | `GET /api/v1/interfaces` (I1) | The daemon's interface list verbatim |
+| `nwp.connections` | 1 | `GET /api/v1/connections?limit=N` (C1) | The daemon's connection list verbatim |
+
+When the daemon socket is unreachable, times out, or answers non-200/non-JSON, the tool call fails with that fact — never a fabricated success. The desktop shell remains a thin window/tray/link layer; `--mcp` dispatch is a six-line delegation to `netwatch-api` before GUI boot.
 
 ---
 
