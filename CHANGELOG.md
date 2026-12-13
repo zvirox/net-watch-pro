@@ -10,6 +10,15 @@ Categories: Added / Changed / Fixed / Removed / Security.
 
 ## [Unreleased]
 
+## [v0.9.2-beta.8] — 2026-12-13
+
+### Added
+- **Live Starship Control Plugin Bridge (`starship-plugin`)**: Wired `netwatch_api::starship_bridge` into `net-watch-pro` for both `--mcp` stdio mode and live desktop Unix domain socket serving (`$XDG_RUNTIME_DIR/starship/bridges/nwp.sock`, same-UID `peer_cred()` checked), publishing `$XDG_DATA_HOME/starship/plugins/nwp.json`.
+- **Real `netwatchd` Telemetry Tooling**: Replaced hardcoded stub responses in `nwp.network.capture_packets`, `network.query_top_talkers`, and `network.audit_connections` with live HTTP-over-UDS queries to `/run/netwatch-pro/api.sock` (`/api/v1/apps`, `/api/v1/connections/live`, `/api/v1/status`, `/api/v1/usage/summary`).
+
+### Fixed
+- Resolved `clippy::map_unwrap_or` lints in `netwatch-api` and `netwatch-app`.
+
 ## [v0.9.2-beta.7] — 2026-11-26
 
 ### Changed

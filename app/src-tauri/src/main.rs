@@ -260,8 +260,7 @@ async fn daemon_http_request(
         .ok_or_else(|| "malformed daemon response".to_string())?;
     let resp_body = text
         .split_once("\r\n\r\n")
-        .map(|(_, b)| b.to_string())
-        .unwrap_or_default();
+        .map_or_default(|(_, b)| b.to_string());
     Ok(HttpResponse {
         status,
         body: resp_body,
@@ -471,6 +470,14 @@ fn main() {
             // Tray failure is degraded, not fatal: the window still works.
             if let Err(error) = tray::setup(app.handle()) {
                 eprintln!("netwatch-app: tray unavailable: {error}");
+            }
+            match netwatch_api::starship_bridge::serve_nwp_starship_socket() {
+                Ok(guard) => {
+                    app.manage(guard);
+                }
+                Err(error) => {
+                    eprintln!("netwatch-app: Starship bridge unavailable: {error}");
+                }
             }
             Ok(())
         })

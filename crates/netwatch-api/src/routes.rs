@@ -428,8 +428,7 @@ pub async fn export_content(
 fn epoch_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default()
+        .map_or_default(|d| d.as_secs())
 }
 
 /// 404 envelope for unknown paths (API.md §1.3: the envelope is everywhere).
