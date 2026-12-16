@@ -1,7 +1,9 @@
 # docs/decisions.md — Owner Decisions (Plan Fix Effort)
 
-**Version:** 1.0 · **Date:** 2026-11-15  
+**Version:** 1.1 · **Date:** 2026-12-20  
 **Source:** `PLAN-FIX-INSTRUCTIONS.md` Part 2 (D1–D7). One section per decision, dated, with the chosen option and rationale.
+
+**Version history:** 1.1 (2026-12-20): D9 gains an interim status note — the known upload gap is now disclosed in the app while the GSO spike remains owner-run pending (P10-T.1).
 
 ---
 
@@ -153,10 +155,7 @@ or History.
    }
    ```
    IPv4 addresses are stored in `local_ip[0]` / `remote_ip[0]` with `family = 2`; IPv6 addresses store all 4 words with `family = 10`.
-2. **Memory & Map Impact:**
-   - Struct size increases from 64 bytes to 88 bytes (+24 bytes per entry).
-   - In `crates/netwatchd/src/ebpf.rs`, matching `#[repr(C)] Flow` with size assertion: `assert_eq!(std::mem::size_of::<Flow>(), 88)`.
-   - `FLOWS` map overhead in kernel: At `MAX_CGROUPS` = 1024, additional memory is `1024 * 24 B = ~24.5 KiB` (negligible).
+2. **Memory & Map Impact:** The shipped `Flow` already carries the 128-bit fields and `family` (`crates/netwatchd/src/ebpf.rs` asserts `size_of::<Flow>() == 88`); only `family == 2` is populated, so the layout is ready for the spike without a struct change.
 3. **Database Schema:**
    - `connections` table schema (`DATABASE.md` §3) uses `local_ip TEXT` and `remote_ip TEXT`. Standard IPv6 strings (up to 39 characters) fit without table alteration or migration.
 4. **UI Display & Sorting:**
@@ -167,7 +166,7 @@ or History.
 
 ## D9 — Upload Accounting & GSO Segments (2026-11-23)
 
-**Status:** PROPOSED (owner approval pending; spike result pending)
+**Status:** PROPOSED (owner approval pending; spike result pending). **Interim disclosure shipped (2026-12-20, P10-T.1).**
 
 **Context:** The eBPF spike report (`docs/spike-ebpf-report.md`) identified an upload
 byte discrepancy: NIC interface statistics count ~42 bytes per packet more than
@@ -192,6 +191,15 @@ changes are needed to run it; the outcome selects option 2 or 3 below.
    daemon correction.
 3. If not, openly document and display the known upload attribution gap in the UI
    and rewrite the sum-check gate accordingly.
+
+**Interim status note (2026-12-20, P10-T.1):** the spike has **not** been run, so no
+collector correction has been made — implementing one would mean coding an unmeasured
+`[HYPOTHESIS]` (AGENTS.md §4.6). What ships instead is the *disclosure* half of option 3:
+the Diagnostics screen's **How numbers are measured** tab states the measured gap
+(upload attributed 57–66% of the NIC total, ~42 B/packet short; download 95.8–97%) and
+explains that the headline total always comes from the interface counters. This is a
+statement of measured fact, not a resolution of D9 — options 2 and 3 remain open until
+the owner runs `tests/host/gso-spike.py`.
 
 ---
 
@@ -299,4 +307,3 @@ are verified at activation but expiry is not rechecked periodically on daemon bo
    precondition** before any commercial or paid license key tier is introduced. Until
    that recheck ships, the free tier is the only tier and no paid key may be sold or
    activated through a release build.
-

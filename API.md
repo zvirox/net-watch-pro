@@ -1,7 +1,8 @@
 # Net Watch Pro — API.md (Local API Reference)
 
-**Version:** 1.9 · **Date:** 2026-12-12
+**Version:** 1.10 · **Date:** 2026-12-20
 
+**Version history:** 1.10 (2026-12-20): P10-T.4 — S3 gains the additive `health` block (plain-language `collector` state/attach mode/remediation and `permissions` diagnostics). Additive only; clients that ignore unknown fields are unaffected (§1.6).
 **Version history:** 1.9 (2026-12-12): adds §7 Starship Control stdio bridge (`net-watch-pro --mcp`): `nwp.status`, `nwp.interfaces`, `nwp.connections` as honest proxies over the §2 daemon endpoints; manifest advertises `mcpCliArgs: ["--mcp"]`. (The previous fabricated in-memory bridge tools were removed.)
 **Source of truth:** `PRD.md` (features, freemium gating) · `ARCHITECTURE.md` §5.3 (transport contract) · `DATABASE.md` (tables) · `docs/decisions.md` (owner decisions D1a–D5a)
 
@@ -114,16 +115,29 @@ Single trusted local client over a Unix socket, so limits are minimal and exist 
 ```
 `drops` is additive diagnostics: `ring_buffer_dropped` stays `0` in Phase C (the collector uses a map, not a ring buffer); `bpf_packets_seen`, `bpf_loopback_skipped` and `bpf_map_full` come from the eBPF `STATS` map (zero when no collector runs). `daemon`: `monitoring | degraded | stopped | starting` (maps 1:1 to DESIGN.md §7.5 chip states). `ebpf`: `attached | failed | unsupported | no_collector` — `no_collector` is the honest value while no eBPF collector is running; the PC rate sampler still works and the UI chip must not appear green for this state. Errors: 503 `EBPF_ATTACH_FAILED`/`EBPF_UNSUPPORTED_KERNEL` (degraded, body still returned with state), 401.
 
-**S3 `GET /diagnostics`** — one payload for the Diagnostics modal. Success 200:
+**S3 `GET /diagnostics`** — one payload for the Diagnostics screen. Success 200:
 ```json
 { "checks": [ {"name":"service_unit","result":"skip","detail":"not observable from the local API process"},
               {"name":"ebpf_attach","result":"fail","guidance_url":"docs:kernel-btf"},
               {"name":"database","result":"pass","detail":"writable, 2.3 GB"} ],
   "journal_excerpt": [ {"occurred_at":1731570600,"level":"error","code":"EBPF_ATTACH_FAILED","message":"…"} ],
   "data": {"db_size_bytes":2469606195, "retention_days":90},
-  "rejected_connections": {"count":0, "last_rejected_uid":1001} }
+  "rejected_connections": {"count":0, "last_rejected_uid":1001},
+  "health": {
+    "collector": { "state":"failed", "attach_mode":"none",
+                   "summary":"The kernel refused to load or attach the eBPF programs…",
+                   "remediation": ["Confirm the daemon unit keeps CAP_BPF, CAP_PERFMON and CAP_NET_ADMIN…"] },
+    "permissions": { "socket_peer_credential":"enforcing", "rejected_connects":0,
+                     "collector_privileges":"missing",
+                     "summary":"Socket access is enforced. The collector failed to attach…",
+                     "remediation": ["Check the unit's capability set: …"] } } }
 ```
 `result` is `pass|fail|skip`. `skip` is used for checks the local API process cannot honestly perform in-process (service-unit state, kernel/BTF compatibility); it always carries a `detail` explaining why and is rendered as "—" in the modal (DESIGN.md §8.9). `ebpf_attach` mirrors S2 `ebpf`; `database` reports a real write probe and DB size. `rejected_connections` reports peer-credential socket rejections with `count` and the optional `last_rejected_uid`.
+
+`health` is the additive plain-language block (P10-T.4, Monitoring Health screen). Every value is derived from something the API process can actually observe — it never guesses at the kernel:
+- `health.collector.state` mirrors S2 `ebpf`. `attach_mode` is `cgroup_skb` while a collector is attached (the measured attach type: `cgroup_skb` ingress/egress at the cgroup v2 root) and `none` otherwise. `remediation` is a list of concrete next steps, empty when the collector is healthy.
+- `health.permissions.socket_peer_credential` is always `enforcing` (the socket checks `SO_PEERCRED` on every connect). `collector_privileges` is `ok` when the collector attached (its bounded capabilities were therefore present), `missing` when attach failed (the observable symptom of a capability or kernel restriction), and `unknown` when no collector is running so privileges were never exercised. `rejected_connects` repeats the rejection count for context, and `remediation` adds an allowlist step when it is non-zero.
+
 Errors: 401, 429.
 
 **S4 `GET /events`** — paginated `daemon_events`. Query: `?limit=&cursor=&level=warn|error&code=`. Success 200: envelope with rows `{id, occurred_at, level, code, message, detail_json}`. Errors: 400, 401, 429.

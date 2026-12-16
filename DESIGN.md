@@ -1,8 +1,10 @@
 # DESIGN.md — Net Watch Pro
 
-**Version:** 3.1 (Final & Locked — Linear Design System + Unified Family Color Palette)
-**Last Updated:** 2026-11-26
+**Version:** 3.2 (Final & Locked — Linear Design System + Unified Family Color Palette)
+**Last Updated:** 2026-12-20
 **Status:** **FINAL AND LOCKED.** Shared charcoal/light Linear surfaces with **Royal blue** (`--primary`) accent, zero green/teal hues, and `--shadow-card` card depth. All frontend work must pass `npm --prefix app run check:linear` and `python3 tests/a11y/contrast.py`.
+
+**Version history:** 3.2 (2026-12-20): P10-T.4/P10-T.5 — `Diagnostics.tsx` gains a `Health` / `How numbers are measured` tablist. **Style unchanged and still locked**: the new tabs reuse the existing §8.6 tablist pattern, `LinearCard`, `StatusPill` and tokens only. Adds the Monitoring Health cards (collector + permissions, plain language) and the Data Attribution Transparency guide with the known upload accounting gap stated openly (D9).
 
 ---
 
@@ -135,6 +137,8 @@ Configured in `app/src-tauri/tauri.conf.json` and `app/src-tauri/capabilities/de
 4. **`History.tsx`:** Usage History bar chart (`--primary` / `--orange` / `--bg-bar-idle`), period selector, Free/Pro filters, CSV/JSON export, paginated `DataTable`.
 5. **`Apps.tsx`:** Per-app usage ranking, `ProgressRow` share (`<= 100%`), `--sky` row sparklines, `Unattributed / system` summary row.
 6. **`AppDetail.tsx`:** Overview/Connections/Endpoints tabs with `--primary-text` active underline.
-7. **`Diagnostics.tsx`:** Health checks (`--sky` / `--amber` / `--red`), storage/UID metrics, monospace event journal (`INFO` `--chip-sky`, `WARN` `--amber`, `ERROR` `--chip-red`, code `--primary-text`).
+7. **`Diagnostics.tsx`:** Two tabs (`Health` | `How numbers are measured`) using the §8.6 tablist pattern.
+   - **Health tab:** plain-language **Collector** and **Permissions** cards (`LinearCard` + `StatusPill`; remediation steps in `--amber` when present), the health checks (`--sky` / `--amber` / `--red`), storage/UID metrics, and the monospace event journal (`INFO` `--chip-sky`, `WARN` `--amber`, `ERROR` `--chip-red`, code `--primary-text`).
+   - **How numbers are measured tab:** the known upload accounting gap notice (`--amber` border on `--bg-surface-2`, `AlertTriangle`) followed by the attribution guide rows (byte source, cgroup attribution, loopback/excluded interfaces, router differences, IPv4/IPv6 coverage, attribution confidence, what is never measured). Static content, no API call, no new tokens.
 8. **`Settings.tsx`:** 7 tabs (`General`, `Data`, `Budgets`, `Interfaces`, `Daemon`, `License`, `About`).
 9. **`Upgrade.tsx`:** Solid Linear modal (`LinearDialog`) with `--chip-sky` checkmarks and offline `NWP1-` key entry.

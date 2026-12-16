@@ -47,6 +47,8 @@ Live/history connection rows are fed by the per-socket `FLOWS` map (cgroup_skb, 
 
 Diagnostics S3/S4: `checks[].result` is `pass|fail|skip`; `skip` (always with `detail`) means the local API process cannot observe that check in-process — service-unit state and kernel/BTF compatibility are reported this way rather than guessed, and render as "—" in the modal. S3's `journal_excerpt` reads `daemon_events` newest-first; S4 is the paginated version of the same table. S3 also returns `rejected_connections: { count, last_rejected_uid }` tracking peer-credential rejections.
 
+S3 `health` (additive, P10-T.4): `{ collector: { state, attach_mode, summary, remediation[] }, permissions: { socket_peer_credential, rejected_connects, collector_privileges, summary, remediation[] } }`. `collector.state` mirrors S2 `ebpf`; `attach_mode` is `cgroup_skb` while attached (cgroup_skb ingress/egress at the cgroup v2 root) and `none` otherwise. `permissions.socket_peer_credential` is always `enforcing`; `collector_privileges` is `ok` (attached — bounded capabilities therefore present), `missing` (attach failed), or `unknown` (no collector running, so privileges were never exercised). Every value is derived from an observable fact — the API never guesses at the kernel. Rendered on the Diagnostics "Health" tab (DESIGN.md §5.7).
+
 ## Live throughput (API.md §3, Phase A)
 
 - `net.rates` frame: `{ "channel":"net.rates","kind":"update","data":{ "ts":<epoch>,"down_bps":<int>,"up_bps":<int>,"interfaces":[{ "name","down_bps","up_bps" }] } }`; snapshot on subscribe, then 1 Hz.

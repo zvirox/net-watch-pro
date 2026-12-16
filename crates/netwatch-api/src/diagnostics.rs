@@ -1,9 +1,10 @@
 //! S3 `GET /diagnostics` and S4 `GET /events` (API.md §2.1).
 //!
-//! One payload for the Diagnostics modal: health checks, a short journal
-//! excerpt from `daemon_events`, and DB metadata. Checks the local API process
-//! cannot honestly perform (service-unit state, kernel compatibility) are
-//! reported as `skip` with a `detail` — never guessed.
+//! One payload for the Diagnostics screen: health checks, a short journal
+//! excerpt from `daemon_events`, DB metadata, and the plain-language `health`
+//! block (P10-T.4). Checks the local API process cannot honestly perform
+//! (service-unit state, kernel compatibility) are reported as `skip` with a
+//! `detail` — never guessed.
 
 use serde::Serialize;
 use sqlx::{Row, SqlitePool};
@@ -48,6 +49,50 @@ pub struct DiagnosticsData {
     pub retention_days: i64,
 }
 
+/// Collector health in plain language (P10-T.4, API.md S3 `health.collector`).
+///
+/// Every field is derived from a fact the API process can observe: the
+/// published `ebpf` state and the attach type the collector actually uses.
+/// Nothing here is a guess about the kernel.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct CollectorHealth {
+    /// Mirrors S2 `ebpf`: `attached|failed|unsupported|unattached|no_collector`.
+    pub state: String,
+    /// `cgroup_skb` while a collector is attached (the measured attach type:
+    /// `cgroup_skb` ingress/egress at the cgroup v2 root), else `none`.
+    pub attach_mode: String,
+    /// One-line plain-language meaning of the state.
+    pub summary: String,
+    /// Plain-language next steps; empty when the collector is healthy.
+    pub remediation: Vec<String>,
+}
+
+/// Permission diagnostics in plain language (P10-T.4, API.md S3
+/// `health.permissions`).
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct PermissionHealth {
+    /// Always `enforcing`: the socket checks `SO_PEERCRED` on every connect.
+    pub socket_peer_credential: String,
+    /// Peer-credential rejections since the API started.
+    pub rejected_connects: u64,
+    /// `ok` (attach succeeded), `missing` (attach failed), `unknown` (no
+    /// collector running, so privileges were never exercised).
+    pub collector_privileges: String,
+    /// One-line plain-language meaning.
+    pub summary: String,
+    /// Plain-language next steps; empty when nothing needs fixing.
+    pub remediation: Vec<String>,
+}
+
+/// The additive `health` block of S3 (P10-T.4).
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct HealthReport {
+    /// Collector state, attach mode and remediation.
+    pub collector: CollectorHealth,
+    /// Socket authorization and capability diagnostics.
+    pub permissions: PermissionHealth,
+}
+
 /// Full S3 response.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct DiagnosticsResponse {
@@ -59,6 +104,8 @@ pub struct DiagnosticsResponse {
     pub data: DiagnosticsData,
     /// Connection rejection statistics (Task 2).
     pub rejected_connections: crate::peer::RejectedConnections,
+    /// Plain-language health for the Monitoring Health screen (P10-T.4).
+    pub health: HealthReport,
 }
 
 /// One S4 row.
@@ -95,6 +142,142 @@ fn skip(name: &'static str, detail: &str) -> Check {
         result: "skip",
         detail: Some(detail.to_string()),
         guidance_url: None,
+    }
+}
+
+/// Build the plain-language `health` block from observable facts only.
+///
+/// `ebpf` is the published collector state and `rejected` the peer-credential
+/// rejection count. Nothing is inferred about the kernel beyond what those two
+/// values already state (ARCHITECTURE.md §7.1 honest-status principle).
+#[must_use]
+pub fn health_report(ebpf: EbpfState, rejected: u64) -> HealthReport {
+    let (collector, collector_privileges) = match ebpf {
+        EbpfState::Attached => (
+            CollectorHealth {
+                state: "attached".to_string(),
+                attach_mode: "cgroup_skb".to_string(),
+                summary: "Per-app attribution is running: the cgroup_skb ingress and egress \
+                          programs are attached at the cgroup v2 root."
+                    .to_string(),
+                remediation: Vec::new(),
+            },
+            "ok",
+        ),
+        EbpfState::Failed => (
+            CollectorHealth {
+                state: "failed".to_string(),
+                attach_mode: "none".to_string(),
+                summary: "The kernel refused to load or attach the eBPF programs, so per-app \
+                          rates and connection rows are unavailable. Live PC speed and interface \
+                          totals still work."
+                    .to_string(),
+                remediation: vec![
+                    "Confirm the daemon unit keeps CAP_BPF, CAP_PERFMON and CAP_NET_ADMIN \
+                     (packaging/systemd/netwatchd.service)."
+                        .to_string(),
+                    "Read the exact loader error: journalctl -u netwatchd -n 100".to_string(),
+                    "Confirm the kernel exposes BTF and cgroup v2: ls /sys/kernel/btf/vmlinux \
+                     and stat -f /sys/fs/cgroup"
+                        .to_string(),
+                    "Restart the daemon after fixing: sudo systemctl restart netwatchd"
+                        .to_string(),
+                ],
+            },
+            "missing",
+        ),
+        EbpfState::Unsupported => (
+            CollectorHealth {
+                state: "unsupported".to_string(),
+                attach_mode: "none".to_string(),
+                summary: "This kernel does not provide what the eBPF collector needs (BTF and \
+                          cgroup v2). PC speed and interface totals still work."
+                    .to_string(),
+                remediation: vec![
+                    "Boot a kernel built with CONFIG_DEBUG_INFO_BTF and cgroup v2 (unified \
+                     hierarchy), then restart netwatchd."
+                        .to_string(),
+                    "Check the current kernel: uname -r".to_string(),
+                ],
+            },
+            "unknown",
+        ),
+        EbpfState::NoCollector => (
+            CollectorHealth {
+                state: "no_collector".to_string(),
+                attach_mode: "none".to_string(),
+                summary: "No eBPF collector is running. Live PC speed and interface totals still \
+                          work; per-app attribution is off."
+                    .to_string(),
+                remediation: vec![
+                    "If NETWATCH_DISABLE_EBPF is set in the service environment, remove it and \
+                     restart netwatchd."
+                        .to_string(),
+                    "Development builds with no embedded object need `cargo run -p xtask -- bpf` \
+                     before building netwatchd."
+                        .to_string(),
+                    "Check the daemon log: journalctl -u netwatchd -n 100".to_string(),
+                ],
+            },
+            "unknown",
+        ),
+        EbpfState::Unattached => (
+            CollectorHealth {
+                state: "unattached".to_string(),
+                attach_mode: "none".to_string(),
+                summary: "The daemon has not attempted to attach the collector yet (starting \
+                          up)."
+                    .to_string(),
+                remediation: vec![
+                    "If this state persists, restart the daemon: sudo systemctl restart netwatchd"
+                        .to_string(),
+                ],
+            },
+            "unknown",
+        ),
+    };
+
+    let mut remediation = Vec::new();
+    let summary = match collector_privileges {
+        "ok" => "Socket access is enforced by peer credentials (SO_PEERCRED) against the \
+                 allowed-UID list. The collector attached, so its bounded capabilities were \
+                 present."
+            .to_string(),
+        "missing" => "Socket access is enforced. The collector failed to attach, which is the \
+                      symptom of a missing capability or a kernel restriction."
+            .to_string(),
+        _ => "Socket access is enforced. No collector is running, so its privileges were never \
+              exercised."
+            .to_string(),
+    };
+    if collector_privileges == "missing" {
+        remediation.push(
+            "Check the unit's capability set: systemctl show netwatchd -p CapabilityBoundingSet"
+                .to_string(),
+        );
+        remediation.push(
+            "Capability drops and sandbox denials are logged by the kernel: journalctl -u \
+             netwatchd -n 100"
+                .to_string(),
+        );
+    }
+    if rejected > 0 {
+        remediation.push(
+            "A local process was refused by the UID allowlist. Add its numeric UID to \
+             /etc/netwatch-pro/allowed-uids (one per line) and reconnect."
+                .to_string(),
+        );
+    }
+
+    HealthReport {
+        collector,
+        permissions: PermissionHealth {
+            socket_peer_credential: "enforcing".to_string(),
+            rejected_connects: rejected,
+            collector_privileges: collector_privileges.to_string(),
+            summary,
+            remediation,
+        },
     }
 }
 
@@ -182,6 +365,9 @@ pub async fn diagnostics(
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
 
+    let rejected_connections = stats.snapshot();
+    let health = health_report(ebpf, rejected_connections.count);
+
     Ok(DiagnosticsResponse {
         checks: vec![
             skip(
@@ -200,7 +386,8 @@ pub async fn diagnostics(
             db_size_bytes: page_count.saturating_mul(page_size),
             retention_days,
         },
-        rejected_connections: stats.snapshot(),
+        rejected_connections,
+        health,
     })
 }
 
