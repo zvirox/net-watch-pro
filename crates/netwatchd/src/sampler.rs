@@ -192,7 +192,9 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            sample_once(&pool, &fixture.root, &mut state, 901).await.is_err(),
+            sample_once(&pool, &fixture.root, &mut state, 901)
+                .await
+                .is_err(),
             "persist must fail while the trigger is present"
         );
         sqlx::query("DROP TRIGGER fail_persist")
