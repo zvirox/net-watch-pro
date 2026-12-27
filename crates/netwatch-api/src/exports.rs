@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 use sqlx::QueryBuilder;
 use sqlx::Row;
 use sqlx::SqlitePool;
+use sqlx::sqlite::SqliteRow;
 
 use crate::error::ApiError;
 use crate::history::ConnectionsQuery;
@@ -235,39 +236,139 @@ struct Generated {
     rows: i64,
 }
 
+fn row_limit_error() -> ApiError {
+    ApiError::query_invalid(
+        "Export exceeds maximum of 100,000 rows. Narrow the date range or filter criteria.",
+    )
+}
+
+fn size_limit_error() -> ApiError {
+    ApiError::query_invalid(
+        "Export exceeds maximum file size (48 MiB). Narrow the date range or filter criteria.",
+    )
+}
+
 async fn generate(
     db: &SqlitePool,
     parsed: &ParsedRequest,
     now: u64,
 ) -> Result<Generated, ApiError> {
-    let (columns, rows) = match parsed.scope {
-        Scope::Connections => connections_rows(db, &parsed.query).await?,
-        Scope::UsageHourly => usage_rows(db, &parsed.query, 3_600).await?,
-        Scope::UsageDaily => usage_rows(db, &parsed.query, 86_400).await?,
-    };
-    let content = match parsed.format {
-        Format::Csv => encode_csv(&columns, &rows),
-        Format::Json => encode_json(&columns, &rows),
-    };
-    if content.len() > MAX_JOB_BYTES {
-        return Err(ApiError::query_invalid(
-            "Export exceeds maximum file size (48 MiB). Narrow the date range or filter criteria.",
-        ));
-    }
+    // Audit #7: encode straight from capped SQLite rows — no intermediate
+    // Vec<Value> copy doubling peak memory. Row/byte caps unchanged.
     let date = utc_date(now);
     let filename = format!("netwatch-pro-export-{date}.{}", parsed.format.extension());
-    Ok(Generated {
-        content,
-        content_type: parsed.format.content_type(),
-        filename,
-        rows: i64::try_from(rows.len()).unwrap_or(i64::MAX),
-    })
+    match parsed.scope {
+        Scope::Connections => {
+            let rows = connections_sqlite_rows(db, &parsed.query).await?;
+            let content = encode_from_rows(
+                CONNECTIONS_COLUMNS,
+                &rows,
+                &connection_values,
+                parsed.format,
+            )?;
+            Ok(Generated {
+                content,
+                content_type: parsed.format.content_type(),
+                filename,
+                rows: i64::try_from(rows.len()).unwrap_or(i64::MAX),
+            })
+        }
+        Scope::UsageHourly | Scope::UsageDaily => {
+            let divisor = if matches!(parsed.scope, Scope::UsageHourly) {
+                3_600
+            } else {
+                86_400
+            };
+            let rows = usage_sqlite_rows(db, &parsed.query, divisor).await?;
+            let content = encode_from_rows(USAGE_COLUMNS, &rows, &usage_values, parsed.format)?;
+            Ok(Generated {
+                content,
+                content_type: parsed.format.content_type(),
+                filename,
+                rows: i64::try_from(rows.len()).unwrap_or(i64::MAX),
+            })
+        }
+    }
 }
 
-async fn connections_rows(
+fn connection_values(row: &SqliteRow) -> Vec<Value> {
+    vec![
+        json!(row.get::<i64, _>("id")),
+        json!(row.get::<i64, _>("app_id")),
+        json!(row.get::<Option<i64>, _>("interface_id")),
+        json!(row.get::<i64, _>("pid")),
+        json!(row.get::<Option<String>, _>("process_name")),
+        json!(row.get::<String, _>("protocol")),
+        json!(row.get::<String, _>("local_ip")),
+        json!(row.get::<i64, _>("local_port")),
+        json!(row.get::<String, _>("remote_ip")),
+        json!(row.get::<i64, _>("remote_port")),
+        json!(row.get::<Option<String>, _>("remote_host")),
+        json!(row.get::<i64, _>("bytes_up")),
+        json!(row.get::<i64, _>("bytes_down")),
+        json!(row.get::<i64, _>("packets_up")),
+        json!(row.get::<i64, _>("packets_down")),
+        json!(row.get::<i64, _>("first_seen_at")),
+        json!(row.get::<i64, _>("last_seen_at")),
+        json!(row.get::<i64, _>("is_open")),
+    ]
+}
+
+fn usage_values(row: &SqliteRow) -> Vec<Value> {
+    vec![
+        json!(row.get::<i64, _>("app_id")),
+        json!(row.get::<i64, _>("bucket")),
+        json!(row.get::<i64, _>("bytes_up")),
+        json!(row.get::<i64, _>("bytes_down")),
+        json!(row.get::<i64, _>("connection_count")),
+    ]
+}
+
+fn encode_from_rows(
+    columns: &[&str],
+    rows: &[SqliteRow],
+    to_values: &dyn Fn(&SqliteRow) -> Vec<Value>,
+    format: Format,
+) -> Result<Vec<u8>, ApiError> {
+    match format {
+        Format::Csv => {
+            let mut out = columns.join(",");
+            out.push('\n');
+            for row in rows {
+                let cells: Vec<String> = to_values(row).iter().map(csv_cell).collect();
+                out.push_str(&cells.join(","));
+                out.push('\n');
+                if out.len() > MAX_JOB_BYTES {
+                    return Err(size_limit_error());
+                }
+            }
+            Ok(out.into_bytes())
+        }
+        Format::Json => {
+            let mut out = b"[".to_vec();
+            for (index, row) in rows.iter().enumerate() {
+                if index > 0 {
+                    out.push(b',');
+                }
+                let mut object = Map::with_capacity(columns.len());
+                for (column, value) in columns.iter().zip(to_values(row).iter()) {
+                    object.insert((*column).to_string(), value.clone());
+                }
+                out.extend_from_slice(serde_json::to_vec(&object).unwrap_or_default().as_slice());
+                if out.len() > MAX_JOB_BYTES {
+                    return Err(size_limit_error());
+                }
+            }
+            out.push(b']');
+            Ok(out)
+        }
+    }
+}
+
+async fn connections_sqlite_rows(
     db: &SqlitePool,
     q: &ConnectionsQuery,
-) -> Result<(Vec<&'static str>, Vec<Vec<Value>>), ApiError> {
+) -> Result<Vec<SqliteRow>, ApiError> {
     let mut builder = QueryBuilder::new(
         "SELECT id, app_id, interface_id, pid, process_name, protocol, local_ip, local_port, \
          remote_ip, remote_port, remote_host, bytes_up, bytes_down, packets_up, packets_down, \
@@ -321,47 +422,20 @@ async fn connections_rows(
         .await
         .map_err(crate::history::db_error)?;
     if rows.len() > MAX_EXPORT_ROWS {
-        return Err(ApiError::query_invalid(
-            "Export exceeds maximum of 100,000 rows. Narrow the date range or filter criteria.",
-        ));
+        return Err(row_limit_error());
     }
-    let values = rows
-        .iter()
-        .map(|row| {
-            vec![
-                json!(row.get::<i64, _>("id")),
-                json!(row.get::<i64, _>("app_id")),
-                json!(row.get::<Option<i64>, _>("interface_id")),
-                json!(row.get::<i64, _>("pid")),
-                json!(row.get::<Option<String>, _>("process_name")),
-                json!(row.get::<String, _>("protocol")),
-                json!(row.get::<String, _>("local_ip")),
-                json!(row.get::<i64, _>("local_port")),
-                json!(row.get::<String, _>("remote_ip")),
-                json!(row.get::<i64, _>("remote_port")),
-                json!(row.get::<Option<String>, _>("remote_host")),
-                json!(row.get::<i64, _>("bytes_up")),
-                json!(row.get::<i64, _>("bytes_down")),
-                json!(row.get::<i64, _>("packets_up")),
-                json!(row.get::<i64, _>("packets_down")),
-                json!(row.get::<i64, _>("first_seen_at")),
-                json!(row.get::<i64, _>("last_seen_at")),
-                json!(row.get::<i64, _>("is_open")),
-            ]
-        })
-        .collect();
-    Ok((CONNECTIONS_COLUMNS.to_vec(), values))
+    Ok(rows)
 }
 
 /// Usage scopes aggregate the 15-minute rollup into hour/day buckets. Only
 /// `app_id`/`since`/`until` are meaningful on rollups; other filter keys are
 /// accepted (C2 whitelist) but do not apply (they describe connection-level
 /// fields absent from rollups).
-async fn usage_rows(
+async fn usage_sqlite_rows(
     db: &SqlitePool,
     q: &ConnectionsQuery,
     divisor: i64,
-) -> Result<(Vec<&'static str>, Vec<Vec<Value>>), ApiError> {
+) -> Result<Vec<SqliteRow>, ApiError> {
     let mut builder = QueryBuilder::new(format!(
         "SELECT app_id, (bucket_start / {divisor}) * {divisor} AS bucket, \
          SUM(bytes_up) AS bytes_up, SUM(bytes_down) AS bytes_down, \
@@ -386,39 +460,14 @@ async fn usage_rows(
         .await
         .map_err(crate::history::db_error)?;
     if rows.len() > MAX_EXPORT_ROWS {
-        return Err(ApiError::query_invalid(
-            "Export exceeds maximum of 100,000 rows. Narrow the date range or filter criteria.",
-        ));
+        return Err(row_limit_error());
     }
-    let values = rows
-        .iter()
-        .map(|row| {
-            vec![
-                json!(row.get::<i64, _>("app_id")),
-                json!(row.get::<i64, _>("bucket")),
-                json!(row.get::<i64, _>("bytes_up")),
-                json!(row.get::<i64, _>("bytes_down")),
-                json!(row.get::<i64, _>("connection_count")),
-            ]
-        })
-        .collect();
-    Ok((USAGE_COLUMNS.to_vec(), values))
+    Ok(rows)
 }
 
 // ---------------------------------------------------------------------------
 // Encoding
 // ---------------------------------------------------------------------------
-
-fn encode_csv(columns: &[&str], rows: &[Vec<Value>]) -> Vec<u8> {
-    let mut out = columns.join(",");
-    out.push('\n');
-    for row in rows {
-        let cells: Vec<String> = row.iter().map(csv_cell).collect();
-        out.push_str(&cells.join(","));
-        out.push('\n');
-    }
-    out.into_bytes()
-}
 
 fn csv_cell(value: &Value) -> String {
     match value {
@@ -451,20 +500,6 @@ fn csv_quote(text: &str) -> String {
     } else {
         text.to_string()
     }
-}
-
-fn encode_json(columns: &[&str], rows: &[Vec<Value>]) -> Vec<u8> {
-    let objects: Vec<Map<String, Value>> = rows
-        .iter()
-        .map(|row| {
-            let mut object = Map::with_capacity(columns.len());
-            for (column, value) in columns.iter().zip(row) {
-                object.insert((*column).to_string(), value.clone());
-            }
-            object
-        })
-        .collect();
-    serde_json::to_vec(&objects).unwrap_or_default()
 }
 
 /// UTC `YYYYMMDD` for the Content-Disposition filename, derived from the
@@ -1002,7 +1037,9 @@ mod tests {
         .unwrap();
 
         let req = parse(r#"{"scope":"connections","format":"csv","filters":{"app_id":1}}"#);
-        let err = connections_rows(&db, &req.query).await.unwrap_err();
+        let Err(err) = connections_sqlite_rows(&db, &req.query).await else {
+            panic!("expected row-cap error");
+        };
         assert_eq!(err.code(), ErrorCode::QueryInvalid);
         assert!(err.to_string().contains("100,000 rows"));
     }
