@@ -234,34 +234,31 @@ pub fn build_nwp_bridge_for_socket(daemon_socket: PathBuf) -> PluginBridge {
                 .cloned()
                 .unwrap_or_default();
 
-            let delta_down = summary_before
-                .as_ref()
-                .zip(summary_after.as_ref())
-                .and_then(|(b, a)| {
-                    Some(
-                        a["today"]["down"]
-                            .as_u64()?
-                            .saturating_sub(b["today"]["down"].as_u64()?),
-                    )
-                });
-            let delta_up = summary_before
-                .as_ref()
-                .zip(summary_after.as_ref())
-                .and_then(|(b, a)| {
-                    Some(
-                        a["today"]["up"]
-                            .as_u64()?
-                            .saturating_sub(b["today"]["up"].as_u64()?),
-                    )
-                });
+            // Audit #5: U1 `today` is {total, attributed, unattributed} — there
+            // are no up/down fields. Deltas use `attributed`, the per-app
+            // observed bytes this tool promises.
+            let delta = |key: &str| {
+                summary_before
+                    .as_ref()
+                    .zip(summary_after.as_ref())
+                    .and_then(|(b, a)| {
+                        Some(
+                            a["today"][key]
+                                .as_u64()?
+                                .saturating_sub(b["today"][key].as_u64()?),
+                        )
+                    })
+            };
+            let delta_down = delta("attributed");
+            let delta_up = delta("unattributed");
 
             Ok(json!({
                 "status": "sampled",
                 "interface": iface,
                 "durationSeconds": requested_secs,
                 "actualSampleSeconds": (elapsed * 100.0).round() / 100.0,
-                "daemonState": status_after.get("state").cloned().unwrap_or_else(|| status_before.get("state").cloned().unwrap_or(Value::Null)),
-                "ebpfState": status_after.get("ebpf_state").or_else(|| status_after.get("ebpfState")).cloned().unwrap_or(Value::Null),
+                "daemonState": status_after.get("daemon").cloned().unwrap_or_else(|| status_before.get("daemon").cloned().unwrap_or(Value::Null)),
+                "ebpfState": status_after.get("ebpf").cloned().unwrap_or_else(|| status_before.get("ebpf").cloned().unwrap_or(Value::Null)),
                 "activeConnections": connections.len(),
                 "observedBytesDown": delta_down,
                 "observedBytesUp": delta_up,
@@ -512,6 +509,7 @@ mod tests {
         let listener = UnixListener::bind(&sock_path).expect("bind test daemon");
 
         let server_thread = std::thread::spawn(move || {
+            let mut summary_calls = 0;
             for stream in listener.incoming().take(6) {
                 let Ok(mut stream) = stream else { break };
                 let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
@@ -532,9 +530,17 @@ mod tests {
                         ]
                     })
                 } else if req_line.contains("/api/v1/usage/summary") {
-                    json!({ "today": { "up": 2000, "down": 9000 } })
+                    // Real U1 shape (audit #5): today = {total, attributed, unattributed}.
+                    // Second call grows so the delta assertions are non-vacuous.
+                    summary_calls += 1;
+                    if summary_calls >= 2 {
+                        json!({ "today": { "total": 13000, "attributed": 10000, "unattributed": 3000 } })
+                    } else {
+                        json!({ "today": { "total": 11000, "attributed": 9000, "unattributed": 2000 } })
+                    }
                 } else {
-                    json!({ "state": "monitoring", "ebpf_state": "active" })
+                    // Real S2 shape: daemon / ebpf / recording.
+                    json!({ "daemon": "monitoring", "ebpf": "attached", "recording": true })
                 };
                 let body_str = body.to_string();
                 let resp = format!(
@@ -577,7 +583,16 @@ mod tests {
                 .expect("json");
         assert_eq!(cap_resp["result"]["status"].as_str(), Some("sampled"));
         assert_eq!(cap_resp["result"]["activeConnections"].as_u64(), Some(1));
-        assert_eq!(cap_resp["result"]["observedBytesDown"].as_u64(), Some(0));
+        assert_eq!(
+            cap_resp["result"]["observedBytesDown"].as_u64(),
+            Some(1_000)
+        );
+        assert_eq!(cap_resp["result"]["observedBytesUp"].as_u64(), Some(1_000));
+        assert_eq!(
+            cap_resp["result"]["daemonState"].as_str(),
+            Some("monitoring")
+        );
+        assert_eq!(cap_resp["result"]["ebpfState"].as_str(), Some("attached"));
 
         let _ = server_thread.join();
         let _ = fs::remove_dir_all(&sock_dir);
