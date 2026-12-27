@@ -44,6 +44,18 @@ impl InterfaceSampler {
         Self::default()
     }
 
+    /// Snapshot the current baselines so the caller can roll back after a
+    /// failed persist (audit #2): `observe` advances baselines eagerly.
+    #[must_use]
+    pub fn snapshot(&self) -> HashMap<String, InterfaceCounters> {
+        self.previous.clone()
+    }
+
+    /// Restore baselines captured by [`Self::snapshot`].
+    pub fn restore(&mut self, baselines: HashMap<String, InterfaceCounters>) {
+        self.previous = baselines;
+    }
+
     /// Record one counter observation. Returns a sample only when bytes moved
     /// since the previous observation; counter resets and wraps clamp to zero
     /// rather than producing negative usage.

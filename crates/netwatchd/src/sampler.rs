@@ -74,6 +74,9 @@ async fn sample_once(
         }
     };
 
+    // Snapshot baselines before observing: `observe` advances them, so a
+    // failed persist would otherwise lose those bytes forever (audit #2).
+    let baselines = state.snapshot();
     let mut samples = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -89,7 +92,10 @@ async fn sample_once(
             Err(e) => warn!(interface = %name, error = %e, "cannot read interface counters"),
         }
     }
-    db::persist_interface_samples(pool, &samples, default_metered).await?;
+    if let Err(error) = db::persist_interface_samples(pool, &samples, default_metered).await {
+        state.restore(baselines);
+        return Err(error);
+    }
     Ok(samples.len())
 }
 
@@ -162,6 +168,54 @@ mod tests {
         let dir = root.join(name).join("statistics");
         fs::write(dir.join("rx_bytes"), rx.to_string()).unwrap();
         fs::write(dir.join("tx_bytes"), tx.to_string()).unwrap();
+    }
+
+    /// Audit #2: when persisting a tick fails, the sampler baseline must not
+    /// advance — otherwise those bytes are lost forever. Simulates failure by
+    /// dropping the interfaces table between ticks, then restoring it before
+    /// the next tick; the accumulated delta must still land.
+    #[tokio::test]
+    async fn failed_persist_does_not_lose_bytes() {
+        let pool = test_db().await;
+        let fixture = SysfsFixture::new();
+        let mut state = InterfaceSampler::new();
+
+        sample_once(&pool, &fixture.root, &mut state, 0)
+            .await
+            .unwrap();
+        write_counters(&fixture.root, "eth0", 1_000, 500);
+        sqlx::query(
+            "CREATE TRIGGER fail_persist BEFORE INSERT ON usage_interface_15m
+             BEGIN SELECT RAISE(ABORT, 'simulated persist failure'); END",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            sample_once(&pool, &fixture.root, &mut state, 901).await.is_err(),
+            "persist must fail while the trigger is present"
+        );
+        sqlx::query("DROP TRIGGER fail_persist")
+            .execute(&pool)
+            .await
+            .unwrap();
+        write_counters(&fixture.root, "eth0", 1_500, 700);
+
+        sample_once(&pool, &fixture.root, &mut state, 902)
+            .await
+            .unwrap();
+        let (rx, tx): (i64, i64) = sqlx::query_as(
+            "SELECT COALESCE(SUM(rx_bytes), 0), COALESCE(SUM(tx_bytes), 0)
+               FROM usage_interface_15m",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (rx, tx),
+            (1_400, 650),
+            "bytes from the failed tick must be counted on the next tick"
+        );
     }
 
     async fn test_db() -> SqlitePool {
