@@ -96,7 +96,7 @@ fn parse_ipv4_headers(skb: &__sk_buff) -> (u32, u32, u32) {
     // `data` points at the network header, and load offsets are relative to
     // it. The helper bounds-checks every load against data_end.
     let network_offset = 0u32;
-    let mut ihl: u32;
+    let ihl: u32;
     let mut first = [0u8; 1];
     let mut proto_byte = [0u8; 1];
     let header_ok = unsafe {

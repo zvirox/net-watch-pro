@@ -428,63 +428,92 @@ async fn process_flows(
     episodes: &LiveEventSender,
     now: u64,
 ) {
-    let now_i64 = i64::try_from(now).unwrap_or(0);
+    let current = snapshot_flows(flows);
+    open_new_flows(&current, state, pool, names, episodes, now).await;
+    emit_flow_bytes(&current, state, episodes, now);
+    close_idle_flows(flows, &current, state, episodes, now);
+}
+
+/// Job 1: copy the kernel flow map into an owned snapshot.
+fn snapshot_flows(flows: &AyaHashMap<MapData, u64, Flow>) -> BTreeMap<u64, Flow> {
     let mut current = BTreeMap::new();
     for item in flows.iter().flatten() {
         current.insert(item.0, item.1);
     }
+    current
+}
 
-    for (cookie, flow) in &current {
+/// Job 2: register apps for first-seen flows and open their episodes.
+async fn open_new_flows(
+    current: &BTreeMap<u64, Flow>,
+    state: &mut BTreeMap<u64, FlowEpisode>,
+    pool: &SqlitePool,
+    names: &AppNames,
+    episodes: &LiveEventSender,
+    now: u64,
+) {
+    let now_i64 = i64::try_from(now).unwrap_or(0);
+    for (cookie, flow) in current {
         if flow.family != 2 || flow.cgroup_id == 0 {
             continue; // IPv6/unattributed bytes stay in the cgroup rollups
         }
-        let known = state.contains_key(cookie);
-        if !known {
-            let resolved = names.resolve(flow.cgroup_id, 0, 0);
-            let (app_id, app_name, _confidence) = match crate::db::ensure_cgroup_app(
-                pool,
-                flow.cgroup_id,
-                &resolved.name,
-                &resolved.confidence,
-                now_i64,
-            )
-            .await
-            {
-                Ok(value) => value,
-                Err(error) => {
-                    tracing::warn!(%error, cgroup_id = flow.cgroup_id, "cannot register flow app");
-                    continue;
-                }
-            };
-            episodes.send(EpisodeEvent::Open(EpisodeOpen {
-                key: *cookie,
-                app_id,
-                app_name: app_name.clone(),
-                icon: None,
-                pid: names.pid_hint(flow.cgroup_id),
-                process_name: None,
-                protocol: protocol_from(flow.protocol),
-                local_ip: format_ip(flow.family, flow.local_ip),
-                local_port: u16::try_from(flow.local_port).unwrap_or(0),
-                remote_ip: format_ip(flow.family, flow.remote_ip),
-                remote_port: u16::try_from(flow.remote_port).unwrap_or(0),
-                remote_host: None,
-                interface_id: None,
-                at: now,
-            }));
-            send_initial_bytes(episodes, *cookie, flow, now);
-            state.insert(
-                *cookie,
-                FlowEpisode {
-                    up: flow.bytes_up,
-                    down: flow.bytes_down,
-                    up_packets: flow.packets_up,
-                    down_packets: flow.packets_down,
-                    seen_at: now,
-                },
-            );
+        if state.contains_key(cookie) {
             continue;
         }
+        let resolved = names.resolve(flow.cgroup_id, 0, 0);
+        let (app_id, app_name, _confidence) = match crate::db::ensure_cgroup_app(
+            pool,
+            flow.cgroup_id,
+            &resolved.name,
+            &resolved.confidence,
+            now_i64,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::warn!(%error, cgroup_id = flow.cgroup_id, "cannot register flow app");
+                continue;
+            }
+        };
+        episodes.send(EpisodeEvent::Open(EpisodeOpen {
+            key: *cookie,
+            app_id,
+            app_name: app_name.clone(),
+            icon: None,
+            pid: names.pid_hint(flow.cgroup_id),
+            process_name: None,
+            protocol: protocol_from(flow.protocol),
+            local_ip: format_ip(flow.family, flow.local_ip),
+            local_port: u16::try_from(flow.local_port).unwrap_or(0),
+            remote_ip: format_ip(flow.family, flow.remote_ip),
+            remote_port: u16::try_from(flow.remote_port).unwrap_or(0),
+            remote_host: None,
+            interface_id: None,
+            at: now,
+        }));
+        send_initial_bytes(episodes, *cookie, flow, now);
+        state.insert(
+            *cookie,
+            FlowEpisode {
+                up: flow.bytes_up,
+                down: flow.bytes_down,
+                up_packets: flow.packets_up,
+                down_packets: flow.packets_down,
+                seen_at: now,
+            },
+        );
+    }
+}
+
+/// Job 3: emit byte updates for known flows.
+fn emit_flow_bytes(
+    current: &BTreeMap<u64, Flow>,
+    state: &mut BTreeMap<u64, FlowEpisode>,
+    episodes: &LiveEventSender,
+    now: u64,
+) {
+    for (cookie, flow) in current {
         let Some(entry) = state.get_mut(cookie) else {
             continue;
         };
@@ -508,7 +537,16 @@ async fn process_flows(
             entry.seen_at = now;
         }
     }
+}
 
+/// Job 4: close vanished/idle flows and evict them from the kernel map.
+fn close_idle_flows(
+    flows: &mut AyaHashMap<MapData, u64, Flow>,
+    current: &BTreeMap<u64, Flow>,
+    state: &mut BTreeMap<u64, FlowEpisode>,
+    episodes: &LiveEventSender,
+    now: u64,
+) {
     let closed_keys: Vec<u64> = state
         .iter()
         .filter(|(key, entry)| {
