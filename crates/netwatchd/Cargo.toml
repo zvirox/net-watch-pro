@@ -12,7 +12,7 @@ aya = "0.16.0"
 netwatch-api = { path = "../netwatch-api" }
 netwatch-common = { path = "../netwatch-common" }
 netwatch-core = { path = "../netwatch-core" }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "process"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # sqlx: mandated by ARCHITECTURE.md §2 (compile-time-checked SQL, embedded migrations).

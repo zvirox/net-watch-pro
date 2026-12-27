@@ -4,8 +4,8 @@
 //! without extra admin prompts (D1a). The setting is polled; only actual
 //! changes invoke systemctl, and failures are degraded events, not crashes.
 
-use std::process::Command;
 use std::time::Duration;
+use tokio::process::Command;
 
 use sqlx::SqlitePool;
 use tokio::task::JoinHandle;
@@ -23,7 +23,7 @@ pub fn spawn(pool: SqlitePool) -> JoinHandle<()> {
                 Ok(raw) => {
                     let enabled = raw.and_then(|value| value.parse().ok()).unwrap_or(true);
                     if Some(enabled) != last {
-                        match apply(enabled) {
+                        match apply(enabled).await {
                             Ok(()) => {
                                 tracing::info!(enabled, "start_on_boot synced to systemd");
                                 last = Some(enabled);
@@ -52,12 +52,18 @@ pub fn spawn(pool: SqlitePool) -> JoinHandle<()> {
 }
 
 /// Run the matching systemctl action for the desired enablement.
-fn apply(enabled: bool) -> Result<(), String> {
+///
+/// Async on purpose (audit #9 follow-up): the blocking `std::process` form
+/// stalled a runtime worker for ~25s when systemctl is slow/absent, which
+/// starved the single-writer pool and delayed API startup past the socket
+/// timeout. `tokio::process` waits without blocking the worker.
+async fn apply(enabled: bool) -> Result<(), String> {
     let action = netwatch_core::settings::start_on_boot_action(enabled);
     let status = Command::new("systemctl")
         .arg(action)
         .arg(netwatch_core::settings::SERVICE_UNIT)
         .status()
+        .await
         .map_err(|error| format!("systemctl unavailable: {error}"))?;
     if status.success() {
         Ok(())
