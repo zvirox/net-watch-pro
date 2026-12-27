@@ -292,7 +292,7 @@ struct FlowSources {
 async fn sample_loop(
     map: AyaHashMap<MapData, u64, Counts>,
     stats: Option<Array<MapData, u64>>,
-    sources: FlowSources,
+    mut sources: FlowSources,
     rates: watch::Receiver<std::sync::Arc<RateSnapshot>>,
     tx: watch::Sender<std::sync::Arc<AppUsageFrame>>,
 ) {
@@ -358,7 +358,7 @@ async fn sample_loop(
         // per-tick total, the correct base for the per-app sum check.
         let rate = rates.borrow().clone();
         let now = u64::try_from(crate::epoch_now()).unwrap_or(0);
-        if let (Some(flow_map), Some(sender)) = (sources.map.as_ref(), sources.episodes.as_ref()) {
+        if let (Some(flow_map), Some(sender)) = (sources.map.as_mut(), sources.episodes.as_ref()) {
             process_flows(
                 flow_map,
                 &mut flow_state,
@@ -421,7 +421,7 @@ fn send_initial_bytes(episodes: &LiveEventSender, key: u64, flow: &Flow, now: u6
 /// is invented: `pid_hint` is best-effort from the cgroup scope name and 0
 /// renders as "—" in the UI.
 async fn process_flows(
-    flows: &AyaHashMap<MapData, u64, Flow>,
+    flows: &mut AyaHashMap<MapData, u64, Flow>,
     state: &mut BTreeMap<u64, FlowEpisode>,
     pool: &SqlitePool,
     names: &AppNames,
@@ -518,6 +518,12 @@ async fn process_flows(
         .collect();
     for key in closed_keys {
         episodes.send(EpisodeEvent::Close { key, at: now });
+        // Audit #4: evict from the kernel map too. Entries are only ever
+        // inserted by the BPF program, so without this the 4096-entry map
+        // fills with dead sockets and new flows silently stop recording.
+        if let Err(error) = flows.remove(&key) {
+            tracing::debug!(error = %error, "cannot evict closed flow from BPF map");
+        }
         state.remove(&key);
     }
 }
