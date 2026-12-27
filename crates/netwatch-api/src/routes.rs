@@ -425,7 +425,7 @@ pub async fn export_content(
 }
 
 /// Epoch seconds for serve-time stamps.
-fn epoch_now() -> u64 {
+pub(crate) fn epoch_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or_default(|d| d.as_secs())

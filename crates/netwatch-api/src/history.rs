@@ -1401,7 +1401,7 @@ mod tests {
             .connect_with(sqlx::sqlite::SqliteConnectOptions::new().in_memory(true))
             .await
             .unwrap();
-        sqlx::query("CREATE TABLE license (id INTEGER PRIMARY KEY CHECK (id = 1), tier TEXT NOT NULL DEFAULT 'free')")
+        sqlx::query("CREATE TABLE license (id INTEGER PRIMARY KEY CHECK (id = 1), tier TEXT NOT NULL DEFAULT 'free', expires_at INTEGER)")
             .execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             .execute(&pool)

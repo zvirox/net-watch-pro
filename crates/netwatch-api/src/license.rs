@@ -33,15 +33,31 @@ pub struct LicenseState {
 
 /// Read the current entitlement state, falling back to free on a missing row.
 ///
+/// Audit fix #1 (G8): a stored `pro` tier whose `expires_at` has passed reads
+/// as free here, so every `is_pro` gate (exports, filters, retention) stops
+/// granting Pro without waiting for a daemon restart.
+///
 /// # Errors
 ///
 /// Propagates SQLite failures (`DB_ERROR`).
 pub async fn current(pool: &SqlitePool) -> Result<LicenseState, ApiError> {
-    let tier: Option<String> = sqlx::query_scalar("SELECT tier FROM license WHERE id = 1")
-        .fetch_optional(pool)
-        .await
-        .map_err(crate::history::db_error)?;
-    Ok(state_from_tier(tier.as_deref()))
+    let row: Option<(String, Option<i64>)> =
+        sqlx::query_as("SELECT tier, expires_at FROM license WHERE id = 1")
+            .fetch_optional(pool)
+            .await
+            .map_err(crate::history::db_error)?;
+    Ok(match row {
+        Some((tier, expires_at)) if tier == "pro" => {
+            let now = i64::try_from(crate::routes::epoch_now()).unwrap_or(i64::MAX);
+            if expires_at.is_some_and(|expires| now >= expires) {
+                state_from_tier(Some("free"))
+            } else {
+                state_from_tier(Some("pro"))
+            }
+        }
+        Some((tier, _)) => state_from_tier(Some(&tier)),
+        None => state_from_tier(None),
+    })
 }
 
 /// Whether the singleton license row currently grants Pro.
@@ -262,5 +278,53 @@ mod tests {
                 .await
                 .unwrap();
         assert!(fingerprint.is_none());
+    }
+
+    #[tokio::test]
+    async fn expired_pro_key_reads_as_free_after_expiry() {
+        let pool = test_db().await;
+        let signing_key = ephemeral_key();
+        // Expiry one second in the past relative to activation time.
+        let key = signed_key(&signing_key, 999);
+        let state =
+            activate_with_public_key(&pool, &key, 1_000, signing_key.verifying_key().as_bytes())
+                .await
+                .unwrap_err();
+        assert_eq!(state.code(), netwatch_common::ErrorCode::LicenseInvalid);
+
+        // A valid short-lived key: activate while valid, then simulate the
+        // clock passing expiry by rewriting expires_at to the past.
+        let key = signed_key(&signing_key, 4_102_444_800); // 2100-01-01
+        let state =
+            activate_with_public_key(&pool, &key, 1_000, signing_key.verifying_key().as_bytes())
+                .await
+                .unwrap();
+        assert_eq!(state.tier, "pro");
+        assert!(is_pro(&pool).await.unwrap(), "valid key must grant Pro");
+
+        sqlx::query("UPDATE license SET expires_at = 1 WHERE id = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            !is_pro(&pool).await.unwrap(),
+            "expired Pro must read as free (audit #1)"
+        );
+        assert_eq!(current(&pool).await.unwrap().tier, "free");
+    }
+
+    #[tokio::test]
+    async fn perpetual_pro_key_never_expires() {
+        let pool = test_db().await;
+        let signing_key = ephemeral_key();
+        let key = signed_key(&signing_key, 0);
+        activate_with_public_key(&pool, &key, 1_000, signing_key.verifying_key().as_bytes())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE license SET expires_at = NULL WHERE id = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(is_pro(&pool).await.unwrap());
     }
 }

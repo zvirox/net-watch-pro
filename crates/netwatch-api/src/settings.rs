@@ -354,7 +354,8 @@ mod tests {
         sqlx::query(
             "CREATE TABLE license (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
-                tier TEXT NOT NULL DEFAULT 'free')",
+                tier TEXT NOT NULL DEFAULT 'free',
+                expires_at INTEGER)",
         )
         .execute(&pool)
         .await
