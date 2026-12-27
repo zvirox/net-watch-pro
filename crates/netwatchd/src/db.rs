@@ -28,24 +28,34 @@ pub enum DbError {
     Schema(#[from] sqlx::migrate::MigrateError),
 }
 
-/// Open (creating if missing) the daemon database with the §8 pragmas set on
-/// every pooled connection.
-pub async fn open(path: &Path) -> Result<SqlitePool, DbError> {
-    let options = SqliteConnectOptions::new()
+fn connect_options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_secs(5));
+        .busy_timeout(Duration::from_secs(5))
+}
 
-    // Small pool: the daemon is a single writer (batched, §5.1 step 3);
-    // extra connections only serve read queries.
-    let pool = SqlitePoolOptions::new()
+/// Open (creating if missing) the daemon database with the §8 pragmas set on
+/// every pooled connection.
+///
+/// Audit #9: writers get their own single-connection pool instead of sharing
+/// the read pool — SQLite allows one writer at a time, so four writers on one
+/// 4-connection pool turned lock contention into pool starvation. The read
+/// pool stays at 4 for API queries; the writer pool serializes writes on one
+/// connection (the daemon is a single writer by design, §5.1 step 3).
+pub async fn open_both(path: &Path) -> Result<(SqlitePool, SqlitePool), DbError> {
+    let read_pool = SqlitePoolOptions::new()
         .max_connections(4)
-        .connect_with(options)
+        .connect_with(connect_options(path))
         .await?;
-    Ok(pool)
+    let write_pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(connect_options(path))
+        .await?;
+    Ok((read_pool, write_pool))
 }
 
 /// Apply the embedded forward-only migrations (DATABASE.md §8). A database
@@ -877,7 +887,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let db_path = dir.join("test.db");
 
-        let pool = open(&db_path).await.unwrap();
+        let (pool, _) = open_both(&db_path).await.unwrap();
         let (fk,): (i64,) = sqlx::query_as("PRAGMA foreign_keys")
             .fetch_one(&pool)
             .await

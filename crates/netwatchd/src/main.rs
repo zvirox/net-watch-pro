@@ -179,29 +179,31 @@ async fn run(cfg: config::Config) -> Result<(), StartupError> {
     let db_path = cfg.data_dir.join("netwatch.db");
     std::fs::create_dir_all(&cfg.data_dir)
         .map_err(|e| StartupError::Server(format!("cannot create data dir: {e}")))?;
-    let pool = db::open(&db_path).await.map_err(StartupError::Db)?;
-    db::migrate(&pool).await.map_err(StartupError::Db)?;
+    // Audit #9: read pool for the API/queries, single-connection writer pool
+    // for every write path (sampler, episodes, checkpoints, pruning, events).
+    let (pool, writer_pool) = db::open_both(&db_path).await.map_err(StartupError::Db)?;
+    db::migrate(&writer_pool).await.map_err(StartupError::Db)?;
     tracing::info!(?db_path, "database open, migrations applied");
 
     // P4.1: compact raw episodes that already aged past the raw window on boot.
     let now = epoch_now();
-    boot_compaction(&pool, now).await;
+    boot_compaction(&writer_pool, now).await;
 
     // P4.2: interface counters use their own cadence; the first tick only
     // establishes the cumulative-counter baseline.
-    let sampler_abort = sampler::spawn(pool.clone());
-    let (totals_tx, totals_abort) = usage::spawn(pool.clone());
+    let sampler_abort = sampler::spawn(writer_pool.clone());
+    let (totals_tx, totals_abort) = usage::spawn(writer_pool.clone());
     // A3: 1 Hz rate task for live PC speed (net.rates). The same task also
     // fills the bounded last-hour ring served by U4 (owner L-OQ1).
     let (rates_tx, rates_rx) = watch::channel(Arc::new(RateSnapshot::default()));
     // The collector needs this tick's raw PC total for the atomic sum check.
     let collector_rates_rx = rates_tx.subscribe();
     let rate_history = Arc::new(netwatch_common::RateHistory::default());
-    let rates_abort = rates::spawn(pool.clone(), rates_tx, Arc::clone(&rate_history));
+    let rates_abort = rates::spawn(writer_pool.clone(), rates_tx, Arc::clone(&rate_history));
     // P7.1: recurring tier-aware retention pruning, with a first pass at boot.
-    let pruner_abort = pruner::spawn(pool.clone());
+    let pruner_abort = pruner::spawn(writer_pool.clone());
     // P7.7: keep systemd's startup enablement in sync with the setting.
-    let service_abort = service::spawn(pool.clone());
+    let service_abort = service::spawn(writer_pool.clone());
 
     // P2.5/P2.6 wiring: live service owns the episode store; the writer
     // task persists flush batches (≤ 1 tx/s); the API serves snapshot +
@@ -226,8 +228,9 @@ async fn run(cfg: config::Config) -> Result<(), StartupError> {
         flush_tx,
         start_id,
     ));
-    let writer_pool = pool.clone();
+    let episode_writer_pool = writer_pool.clone();
     tokio::spawn(async move {
+        let writer_pool = episode_writer_pool;
         while let Some(batch) = flush_rx.recv().await {
             // Degraded, not dead (§7.1): a failed batch is logged and the
             // next checkpoint upserts absolute totals — no accumulation
@@ -246,8 +249,8 @@ async fn run(cfg: config::Config) -> Result<(), StartupError> {
     // never fatal. One shared name resolver serves rollups and episodes.
     let names = Arc::new(netwatch_common::app_names::AppNames::default());
     let (ebpf_state, app_usage_rx, collector_task) =
-        start_collector(&pool, collector_rates_rx, Arc::clone(&names), events).await;
-    let app_usage_task = app_usage::spawn(pool.clone(), app_usage_rx.clone(), names);
+        start_collector(&writer_pool, collector_rates_rx, Arc::clone(&names), events).await;
+    let app_usage_task = app_usage::spawn(writer_pool.clone(), app_usage_rx.clone(), names);
 
     let (status_tx, _status_rx) = watch::channel(StatusSnapshot {
         daemon: DaemonState::Monitoring,
