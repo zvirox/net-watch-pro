@@ -17,10 +17,9 @@
 
 | Role | Who | What |
 |---|---|---|
-| `anonymous` | any local process | `GET /health` only (bootstrapping) |
-| `local-ui` | UI process + any local tool holding the per-boot token | everything else |
+| `local-ui` | UI process + any local tool whose UID is in the allowlist | everything (the socket is `0660`; disallowed UIDs cannot connect at all) |
 
-- **Mechanism:** peer-credential (`SO_PEERCRED`) authorization on the Unix socket — the daemon checks the connecting process's UID against a root-owned allowed-UID list written during the one-time onboarding pkexec step (D1a). No token, no bearer header, no Polkit helper, no per-launch prompt.
+- **Mechanism:** peer-credential (`SO_PEERCRED`) authorization on the Unix socket — the daemon checks the connecting process's UID against a root-owned allowed-UID list written during the one-time onboarding pkexec step (D1a). The listener drops disallowed UIDs **before any HTTP is parsed**, so even `GET /health` is peer-gated: an unlisted UID sees an immediate close, never a response (audit #3). No token, no bearer header, no Polkit helper, no per-launch prompt.
 - **Pro entitlement is NOT a role.** It is a license-tier check against `DATABASE.md §2.7` enforced server-side (PRD R7). Gated endpoints return `403 EXPORT_PRO_REQUIRED` (see §2.3).
 - **Yes/No per endpoint** is stated in each group's table ("Auth: yes (local-ui)" / "no").
 
@@ -99,12 +98,12 @@ Single trusted local client over a Unix socket, so limits are minimal and exist 
 
 | # | Endpoint | Auth | PRD feature | DB table |
 |---|---|---|---|---|
-| S1 | `GET /api/v1/health` | **no** | §6.1 #6 daemon health / Flow 5 | *(derived; no table — flagged §10)* |
+| S1 | `GET /api/v1/health` | yes (peer-gated, §1.1) | §6.1 #6 daemon health / Flow 5 | *(derived; no table — flagged §10)* |
 | S2 | `GET /api/v1/status` | yes | §6.1 #6 degraded states → DESIGN.md chip | `daemon_events` (evidence) + derived state |
 | S3 | `GET /api/v1/diagnostics` | yes | §6.1 #6 Diagnostics modal (DESIGN.md §8.9) | `daemon_events`, `interfaces`, `settings` |
 | S4 | `GET /api/v1/events` | yes | §6.1 #6 diagnostics journal excerpt | `daemon_events` |
 
-**S1 `GET /health`** — bootstrapping liveness. Success 200: `{"status":"ok","version":"1.0.0","api":"v1"}`. Errors: none (always 200 or connection refused).
+**S1 `GET /health`** — bootstrapping liveness for allowed peers. Success 200: `{"status":"ok","version":"1.0.0","api":"v1"}`. Errors: none for allowed UIDs; disallowed UIDs are dropped at accept time (connection closed, §1.1).
 
 **S2 `GET /status`** — drives the status chip + banners. Success 200:
 ```json

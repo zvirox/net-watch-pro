@@ -11,7 +11,9 @@ use serde_json::json;
 use crate::error::ApiError;
 use crate::state::AppState;
 
-/// `GET /health` — S1, no auth, always 200 or connection refused.
+/// `GET /health` — S1 liveness for allowed peers. The peer-cred listener
+/// drops disallowed UIDs before HTTP, so this handler only ever runs for
+/// allowed connections (audit #3; API.md §1.1).
 pub async fn health() -> Json<serde_json::Value> {
     Json(json!({
         "status": "ok",

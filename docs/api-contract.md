@@ -7,7 +7,7 @@
 ## Base & transport
 
 - `unix:/run/netwatch-pro/api.sock` by default (`NETWATCH_API_SOCKET` env var) — Unix domain socket only; HTTP GET for queries, multiplexed frame stream for live channels.
-- Auth: peer-credential (`SO_PEERCRED`) UID check vs root-owned allowed-UID list; one admin prompt at onboarding pkexec, none per launch. No bearer token, no Polkit helper, no `NETWATCH_API_TOKEN_FILE`; anonymous: `GET /health` only.
+- Auth: peer-credential (`SO_PEERCRED`) UID check vs root-owned allowed-UID list; one admin prompt at onboarding pkexec, none per launch. No bearer token, no Polkit helper, no `NETWATCH_API_TOKEN_FILE`. The listener drops disallowed UIDs before HTTP, so `GET /health` is peer-gated too (audit #3).
 - All payloads versioned JSON; unknown fields ignored on read, rejected on write.
 - Version: path-based `/api/v1`; additive-only; breaking → `/api/v2` + 90-day deprecation.
 
@@ -29,7 +29,7 @@ Status mapping: 400 QUERY_INVALID · 401 AUTH_INVALID · 403 PERMISSION_DENIED/E
 
 | Group | Endpoints |
 |---|---|
-| System | `GET /health` (no auth) · `GET /status` · `GET /diagnostics` · `GET /events` |
+| System | `GET /health` (peer-gated) · `GET /status` · `GET /diagnostics` · `GET /events` |
 | Connections | `GET /connections` · `GET /connections/{id}` · `GET /connections/live` |
 | Exports (Pro) | `POST /exports` · `GET /exports/{id}` · `GET /exports/{id}/content` |
 | Apps | `GET /apps` · `GET /apps/{id}` · `GET /apps/{id}/icon` · `GET /apps/{id}/usage` · `GET /apps/{id}/endpoints` |

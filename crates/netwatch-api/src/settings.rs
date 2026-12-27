@@ -218,7 +218,7 @@ const SPECIFICATIONS: &[Spec] = &[
         key: "budget_warn_pct",
         kind: "int",
         default: "80",
-        min: Some(50),
+        min: Some(1),
         max: Some(100),
         pro_max: None,
         values: None,

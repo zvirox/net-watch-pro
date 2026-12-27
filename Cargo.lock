@@ -2615,7 +2615,6 @@ dependencies = [
  "serde_json",
  "sqlx",
  "starship-plugin",
- "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",
@@ -2672,7 +2671,6 @@ name = "netwatchd"
 version = "0.9.2-beta.8"
 dependencies = [
  "aya",
- "getrandom 0.4.3",
  "netwatch-api",
  "netwatch-common",
  "netwatch-core",
