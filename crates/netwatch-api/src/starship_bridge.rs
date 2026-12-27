@@ -29,6 +29,8 @@ const DAEMON_SOCKET: &str = "/run/netwatch-pro/api.sock";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_HTTP_RESPONSE: usize = 2 * 1024 * 1024;
 const MAX_CAPTURE_SAMPLE_SECS: u64 = 15;
+/// Cap on concurrent bridge client threads (audit #6).
+const MAX_BRIDGE_CLIENTS: usize = 8;
 
 /// Guard keeping the NWP Starship Unix domain socket listener alive until drop.
 pub struct NwpBridgeHandle {
@@ -369,6 +371,15 @@ fn peer_allowed(stream: &UnixStream, rt: &tokio::runtime::Handle) -> bool {
     matches!((peer_uid, current_uid()), (Some(peer), Some(owner)) if peer == owner)
 }
 
+/// Decrements the live-client counter when a client thread exits (audit #6).
+struct ClientSlotGuard(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for ClientSlotGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Starts the live Starship UDS bridge (`nwp.json` + `$XDG_RUNTIME_DIR/starship/bridges/nwp.sock`)
 /// with kernel `SO_PEERCRED` UID verification.
 pub fn serve_nwp_starship_socket() -> Result<NwpBridgeHandle, String> {
@@ -386,6 +397,9 @@ pub fn serve_nwp_starship_socket() -> Result<NwpBridgeHandle, String> {
         .map_err(|e| format!("Failed cloning NWP Starship listener: {e}"))?;
 
     let bridge_thread = Arc::clone(&bridge);
+    // Audit #6: bound concurrent client threads so a stuck/reconnecting
+    // client cannot accumulate threads (and stacks) without limit.
+    let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     std::thread::Builder::new()
         .name("nwp-starship-bridge".to_string())
         .spawn(move || {
@@ -397,12 +411,27 @@ pub fn serve_nwp_starship_socket() -> Result<NwpBridgeHandle, String> {
                             tracing::warn!("Rejected NWP Starship client: peer UID mismatch");
                             continue;
                         }
+                        if live.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                            >= MAX_BRIDGE_CLIENTS
+                        {
+                            live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                            tracing::warn!("NWP Starship bridge at capacity; closing client");
+                            drop(stream);
+                            continue;
+                        }
                         let client_bridge = Arc::clone(&bridge_thread);
-                        std::thread::spawn(move || {
-                            if let Err(err) = client_bridge.handle_client(stream) {
-                                tracing::debug!(error = %err, "NWP Starship client closed");
-                            }
-                        });
+                        let live_counter = Arc::clone(&live);
+                        let spawned = std::thread::Builder::new()
+                            .name("nwp-starship-client".to_string())
+                            .spawn(move || {
+                                let _guard = ClientSlotGuard(live_counter);
+                                if let Err(err) = client_bridge.handle_client(stream) {
+                                    tracing::debug!(error = %err, "NWP Starship client closed");
+                                }
+                            });
+                        if spawned.is_err() {
+                            live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                        }
                     }
                     Err(err) => {
                         tracing::warn!(error = %err, "NWP Starship accept loop ended");
