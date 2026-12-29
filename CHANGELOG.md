@@ -10,6 +10,38 @@ Categories: Added / Changed / Fixed / Removed / Security.
 
 ## [Unreleased]
 
+### Added
+- **Per-app budgets (`S10`, migration `0007_app_budgets.sql`)**: Added `app_budgets` table and `GET`/`PUT`/`DELETE /api/v1/apps/{id}/budget` (`A5`) endpoints (`89e3347`).
+- **Tunnel/WireGuard double-count deduplication (`R6`)**: Added `is_physical_kind`, `is_tunnel_kind`, and `should_count_in_total` in `netwatch-core::interfaces`, wired into `rates`, `usage`, and `budgets` (`89e3347`).
+- **Live Connections sort selector & `Frozen` pill**: Added `sortBy` (`rate|total|app|protocol`) selector and `Frozen` `StatusPill` when paused in `Live.tsx` (`a69c6b8`).
+- **Tray fallback unit tests (`R5`) & Docker smoke harness (`R1`)**: Extracted `TrayAction` helpers with tests in `app/src-tauri/src/tray.rs` and added `tests/docker/run_checks.sh` replacing retired VM tests (`89e3347`).
+
+### Changed
+- **Unified branding icons**: Updated app logo and desktop/Tauri icons to the unified 3D rounded-square design (`8eb9af1`).
+- **Split SQLite writer/read pool (`audit #9`)**: Split writer and read pools in `netwatchd` and moved read-only pollers (`usage`, `rates`, `service`) onto the read pool (`57c4768`, `ae9591a`).
+- **Direct export encoding (`audit #7`)**: Encoded exports directly from rows without intermediate `Value` copies (`738282b`).
+- **Async `systemctl` sync (`audit #9` follow-up)**: Ran `systemctl` asynchronously so daemon startup never stalls (`2488e6f`).
+- **Collector refactor (`audit #12`)**: Split `process_flows` by responsibility and cleared the `ihl` warning (`83e1c74`).
+- **Cleanup (`audit #10`/`#11`)**: Unified warn range and dropped unused dependencies (`28c8ae0`).
+- **Planning docs consolidated into `PLAN.md`**: Merged `CHECKLIST.md`, `docs/ROADMAP.md`, `docs/decisions.md`, `docs/release-audit.md`, and `docs/LIVE-THROUGHPUT-PLAN.md` into `PLAN.md`, removed duplicate docs, synced active docs, and cleaned stale comments (`562399d`).
+
+### Fixed
+- **Runtime license expiry recheck (`audit #1`, `G8`)**: Rechecked `expires_at` on every entitlement read so expired Pro keys revert to `free` without restart (`28f266e`).
+- **Sampler baseline rollback (`audit #2`)**: Rolled back counter baselines when DB persistence fails so bytes are not lost (`490e5f8`).
+- **BPF closed-flow eviction (`audit #4`)**: Evicted closed flows from the `FLOWS` map (`5c6548d`).
+- **Starship bridge field names & thread cap (`audit #5`/`#6`)**: Read real API field names for capture deltas/status and bounded concurrent bridge client threads (`69196be`, `7e360df`).
+- **IPv4 protocol & port parsing (`audit #8`)**: Parsed real IPv4 protocol and port fields in the eBPF collector (`a123084`).
+- **Live Connections & Apps UI (`L-C7`/`L-C8`)**: Fixed `live.connections` array `snapshot`/`delta` parsing in `useDaemonStore.ts`, respected `holdOrder()` on `sortBy === 'speed'` in `Apps.tsx`, removed synthetic `MiniRowSpark`, and unescaped systemd `\xHH` unit names in `app_names.rs` (`eba95fa`).
+- **Boot compaction memory spike & 13.7 s startup scan (`G3`)**: Bounded `compact_old_connections()` to `COMPACT_BATCH = 5_000` rows per transaction with `BTreeMap` endpoint dedup (RSS dropped from `191 MiB` / `376 MiB` peak to `~13–16 MiB`), and changed `fetch_expired_rows` to `ORDER BY c.last_seen_at, c.id` to use `idx_connections_last_seen` (startup dropped from `13.69 s` to `6 ms`) (`ae9591a`, `2ccdbbf`).
+- **Host verification harnesses (`G3`/`G4`)**: Updated `tests/host/attribution.py` to sample 1 Hz `live.apps` ticks with exact `dt` integration (`ae9591a`), and updated `tests/host/gso-spike.py` to sample `live.apps` and handle fixed-off GSO drivers (`07e0969`).
+
+### Security
+- **Peer-gated `/health` contract (`audit #3`)**: Gated `/health` behind peer-credential authorization (`28c8ae0`).
+
+### Verified & Decided
+- **`G3` host run PASS**: CPU `0.21%`, RSS `16,292 -> 16,544 KiB` (`13.2 MiB` after index fix), `92.3%` stream / `92.5%` NIC attributed, `map_full=0`, `6 ms` startup (`2ccdbbf`, `07e0969`).
+- **`G4` closed (`D9` option 3 approved 2026-12-29)**: GSO refuted on `wlan0` (`rtw88_8822ce`); ~42 B/pkt per-packet egress gap will be disclosed in UI/docs under `TR-1` (`07e0969`, `e4a374f`).
+
 ## [v0.9.2-beta.8] — 2026-12-13
 
 ### Added
@@ -644,7 +676,11 @@ tests; UI `svelte-check` reported 0 errors/warnings.
 
 ---
 
-[Unreleased]: https://github.com/zvirox/net-watch-pro/compare/v0.9.2-beta.4...HEAD
+[Unreleased]: https://github.com/zvirox/net-watch-pro/compare/v0.9.2-beta.8...HEAD
+[v0.9.2-beta.8]: https://github.com/zvirox/net-watch-pro/releases/tag/v0.9.2-beta.8
+[v0.9.2-beta.7]: https://github.com/zvirox/net-watch-pro/releases/tag/v0.9.2-beta.7
+[v0.9.2-beta.6]: https://github.com/zvirox/net-watch-pro/releases/tag/v0.9.2-beta.6
+[v0.9.2-beta.5]: https://github.com/zvirox/net-watch-pro/releases/tag/v0.9.2-beta.5
 [v0.9.2-beta.4]: https://github.com/zvirox/net-watch-pro/releases/tag/v0.9.2-beta.4
 [v0.9.1-beta.3]: https://github.com/zvirox/net-watch-pro/releases/tag/v0.9.1-beta.3
 [v0.9.1-beta.2]: https://github.com/zvirox/net-watch-pro/releases/tag/v0.9.1-beta.2

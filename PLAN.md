@@ -604,10 +604,10 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Build: runtime license expiry recheck (`28f266e`), sampler baseline rollback on DB failure (`490e5f8`), peer-gated `/health` + unified warn range + drop unused deps (`28c8ae0`), bridge real API field names (`69196be`), bounded bridge client threads (`7e360df`), BPF map eviction of closed flows (`5c6548d`), direct export encoding without `Value` copy (`738282b`), split DB writer/read pool (`57c4768`), IPv4 proto/port parsing (`a123084`), `process_flows` refactor (`83e1c74`), async `systemctl` (`2488e6f`), unified 3D rounded-square logo/icons (`8eb9af1`).
   - Files: `crates/netwatch-{api,core,ebpf,d}/**`, `app/public/*`, `app/src-tauri/icons/*`, `docs/assets/net-watch-pro-logo.png`, `API.md`, `docs/api-contract.md`.
   - Verify: committed on `main` (`8eb9af1`..`2488e6f`).
-- [ ] **AUD-13 — Unreleased changelog & optional patch tag (`P10.6`)** · Deps: AUD-1–12
-  - Build: stale doc comments cleaned (`crates/netwatch-ebpf/src/main.rs`, `crates/netwatch-common/src/lib.rs`, `packaging/systemd/netwatchd.service`, `packaging/tests/test-clean-install.sh`); remaining work is updating `CHANGELOG.md` `[Unreleased]` for the commits since `v0.9.2-beta.8` and cutting `v0.9.2-beta.9` if desired before `v0.9.3`.
+- [x] **AUD-13 — Unreleased changelog & optional patch tag (`P10.6`)** · Deps: AUD-1–12
+  - Build: stale doc comments cleaned (`crates/netwatch-ebpf/src/main.rs`, `crates/netwatch-common/src/lib.rs`, `packaging/systemd/netwatchd.service`, `packaging/tests/test-clean-install.sh`); `CHANGELOG.md` `[Unreleased]` updated for all 22 commits since `v0.9.2-beta.8` and compare/release link refs brought up to `v0.9.2-beta.8`. Optional `v0.9.2-beta.9` tag not cut yet (Phase 10 DoD still awaits `G5 #4/#6`).
   - Files: `CHANGELOG.md`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`.
-  - Verify: `CHANGELOG.md` matches `git log v0.9.2-beta.8..HEAD`; clean comments; optional tag pushed.
+  - Verify: `[VERIFIED 2026-12-29]` `CHANGELOG.md` matches `git log v0.9.2-beta.8..HEAD`; clean comments.
 
 **Definition of Done — Phase 10:** `G1`, `G2`, `G6`, `G7`, `G8`, `P10.1`–`P10.5`, and `AUD-1–12` complete; `G3`, `G4`, `G5`, and `AUD-13` closed; beta feedback triaged.
 
