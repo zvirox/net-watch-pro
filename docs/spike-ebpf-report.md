@@ -815,11 +815,24 @@ Daemon RSS:       191,140 -> 191,140 KiB
 Collector:        ebpf=attached, packets_seen=24,092, map_full=0
 ```
 
-**Findings surfaced by G3 (real issues — not hidden):**
-- **CPU budget PASS:** `0.33%–0.35%` (≤ `3.0%`).
-- **RSS root cause found & fixed in code (pending host rebuild/restart):** `/proc/<pid>/status` showed `VmHWM: 376,628 kB`, `VmRSS: 191,316 kB`, `RssAnon: 181,332 kB`, while steady-state RSS stayed flat (`191,140 -> 191,140 KiB`). Cause: `compact_old_connections()` in `crates/netwatchd/src/db.rs` fetched **all** expired rows unbounded into memory at boot (stranding ~181 MiB in glibc arenas), and read-only pollers (`usage`, `rates`, `service`) in `crates/netwatchd/src/main.rs` shared `writer_pool` instead of the 4-connection read pool `pool`. Fixed via `COMPACT_BATCH = 5_000`, `DELETE_ID_CHUNK = 500`, `BTreeMap` endpoint dedup, and `pool.clone()` (21/21 `netwatchd` tests pass; rebuild/reinstall pending to confirm lower boot `VmHWM`/`VmRSS`).
+**Post-fix 60.5 s live run (rebuilt `/usr/bin/netwatchd`, PID `190250`, bounded compaction + read pool):**
+```
+Interface:        wlan0
+Frames sampled:   61 over 60.5s
+Kernel bytes:     1,511,818
+Attributed bytes: 1,398,700  (92.3% of stream, 92.5% of NIC)
+Unattributed:     117,301  (7.7% of stream)
+Daemon CPU:       0.21% over 60.5s
+Daemon RSS:       16,292 -> 16,544 KiB
+Collector:        ebpf=attached, packets_seen=2,289, map_full=0
+```
+
+**Findings surfaced and resolved by G3:**
+- **CPU budget PASS:** `0.21%` (≤ `3.0%`).
+- **RSS budget PASS (12× drop):** boot `VmHWM` dropped from `376,628 kB` (`VmRSS: 191,316 kB`, `RssAnon: 181,332 kB`) to **`12,120 kB` at boot / `16,544 KiB` steady (~16.2 MiB, ≤ `150 MiB` budget)** after bounding `compact_old_connections()` to `COMPACT_BATCH = 5_000` in `crates/netwatchd/src/db.rs` and moving read-only pollers (`usage`, `rates`, `service`) to `pool` in `crates/netwatchd/src/main.rs`.
+- **Attribution & stream parity PASS:** over 60.5 s, `Attributed + Unattributed` = `1,516,001` vs NIC `1,511,818` (**100.3%**), with **92.3% of stream / 92.5% of NIC** attributed on light background traffic (`7.7%` unattributed). *(Shorter bursty 15 s windows still see minor phase skew between `rates.rs` and `ebpf.rs` clamped by `saturating_sub`.)*
+- **Startup full-scan bug caught & fixed:** post-restart journal showed `fetch_expired_rows` took `13.69 s` (returning `0 rows`, `1G` page-cache peak) because `ORDER BY c.id` forced SQLite into `SCAN c` instead of using `idx_connections_last_seen`. Changed to `ORDER BY c.last_seen_at, c.id` (`SEARCH c USING INDEX idx_connections_last_seen (last_seen_at<?)` verified via `EXPLAIN QUERY PLAN`; 21/21 `netwatchd` tests pass; rebuild/reinstall pending to confirm instant restart for `G5 #6`).
 - **Snapshot ratios (`/usage/summary`):** `today` = `3,409,573,408 / 3,606,500,415` (**94.5%** attributed); `range=1h` = `91,513,067 / 99,877,969` (**91.6%** attributed).
-- **Stream phase skew on bursty short windows:** on the 15.3 s idle sample, `Attributed` (`348,712`) tracked `wlan0` at **93.9%**, while `Attributed + Unattributed` (`690,907`) exceeded `nic_delta` (`371,218`). Cause: `rates.rs` and `ebpf.rs` run separate 1 Hz timers, so bursty traffic can count in `rate.raw_*` on one tick and `ebpf` on the next while `stream.rs` clamps negatives with `saturating_sub`.
 - **Historical DB overcount:** `month.attributed` reads `3,465,365,929,692` (~3.46 TB) vs `month.total` `228,901,011,886` (~228 GB), driven by duplicate pre-fix `OpenCode` / `org.chromium.Chromium` rows from earlier binaries.
 
 ### G4 — `tests/host/gso-spike.py` (awaiting root run against reachable server)

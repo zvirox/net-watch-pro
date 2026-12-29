@@ -595,7 +595,7 @@ async fn fetch_expired_rows(
                 c.bytes_down AS bytes_down, c.first_seen_at AS first_seen_at,
                 c.last_seen_at AS last_seen_at
            FROM connections c LEFT JOIN interfaces i ON i.id = c.interface_id
-          WHERE c.last_seen_at < ?1 ORDER BY c.id
+          WHERE c.last_seen_at < ?1 ORDER BY c.last_seen_at, c.id
           LIMIT ?2",
     )
     .bind(cutoff)

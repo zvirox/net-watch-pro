@@ -573,10 +573,10 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Build: align `Phase S` and `L-C1`–`L-C6` with `docs/spike-ebpf-report.md` evidence.
   - Files: `CHECKLIST.md`, `docs/spike-ebpf-report.md`.
   - Verify: verified items matched to spike sections.
-- [ ] **G3 — Live-eBPF host attribution, CPU & RSS run** · Deps: P10.1, P10.2
-  - Build: execute `tests/host/attribution.py` with live eBPF attached on physical hardware (not seeded mock data). *(2026-12-29: fixed `attribution.py` to sample 1 Hz `live.apps` with exact `dt` integration — 15.3 s live run gave CPU `0.33%`, `93.9%` of NIC attributed, flat RSS `191,140 -> 191,140 KiB`, `map_full=0`; `today` `94.5%`, `1h` `91.6%`. Fixed boot compaction heap spike `VmHWM 376 MiB` → `COMPACT_BATCH=5_000` in `db.rs` and moved read pollers off `writer_pool` in `main.rs`. Left open pending rebuild/reinstall of `netwatchd` to verify lower host `VmHWM`/`VmRSS` + sustained 60 s run.)*
+- [x] **G3 — Live-eBPF host attribution, CPU & RSS run** · Deps: P10.1, P10.2
+  - Build: execute `tests/host/attribution.py` with live eBPF attached on physical hardware (not seeded mock data). *(2026-12-29 verified on rebuilt `/usr/bin/netwatchd` PID `190250`: 60.5 s `live.apps` run gave **CPU `0.21%`**, **RSS `16,292 -> 16,544 KiB` (~16.2 MiB, down 12× from `191,500 KiB` / `VmHWM 376 MiB`)**, `92.3%` of stream / `92.5%` of NIC attributed (`1,516,001` vs `1,511,818` B = 100.3%), `map_full=0`; `today` `94.5%`, `1h` `91.6%`. Also fixed `fetch_expired_rows` `ORDER BY c.last_seen_at, c.id` to use `idx_connections_last_seen` instead of 13.7 s `SCAN c`.)*
   - Files: `tests/host/attribution.py`, `crates/netwatchd/src/db.rs`, `crates/netwatchd/src/main.rs`, `docs/spike-ebpf-report.md`.
-  - Verify: measured numbers recorded in `docs/spike-ebpf-report.md` §Stage 0 Host Checks.
+  - Verify: `[VERIFIED 2026-12-29 host]` recorded in `docs/spike-ebpf-report.md` §Stage 0 Host Checks.
 - [ ] **G4 — Upload GSO undercount spike (`D9`)** · Deps: S.5
   - Build: run `tests/host/gso-spike.py` as root (60 s iperf3 upload, GSO on vs off) to investigate ~42 B/pkt NIC vs `cgroup_skb` egress gap. *(2026-12-29: `iperf3 3.22.2-1.1` and `ethtool` installed; pending root run with a real `NETWATCH_IPERF_PEER` host/IP.)*
   - Files: `tests/host/gso-spike.py`, `PLAN.md` (`D9`).
