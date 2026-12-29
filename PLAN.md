@@ -577,10 +577,10 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Build: execute `tests/host/attribution.py` with live eBPF attached on physical hardware (not seeded mock data). *(2026-12-29 verified on rebuilt `/usr/bin/netwatchd` PID `190250`: 60.5 s `live.apps` run gave **CPU `0.21%`**, **RSS `16,292 -> 16,544 KiB` (~16.2 MiB, down 12× from `191,500 KiB` / `VmHWM 376 MiB`)**, `92.3%` of stream / `92.5%` of NIC attributed (`1,516,001` vs `1,511,818` B = 100.3%), `map_full=0`; `today` `94.5%`, `1h` `91.6%`. Also fixed `fetch_expired_rows` `ORDER BY c.last_seen_at, c.id` to use `idx_connections_last_seen` instead of 13.7 s `SCAN c`.)*
   - Files: `tests/host/attribution.py`, `crates/netwatchd/src/db.rs`, `crates/netwatchd/src/main.rs`, `docs/spike-ebpf-report.md`.
   - Verify: `[VERIFIED 2026-12-29 host]` recorded in `docs/spike-ebpf-report.md` §Stage 0 Host Checks.
-- [ ] **G4 — Upload GSO undercount spike (`D9`)** · Deps: S.5
-  - Build: run `tests/host/gso-spike.py` as root (60 s iperf3 upload, GSO on vs off) to investigate ~42 B/pkt NIC vs `cgroup_skb` egress gap. *(2026-12-29: **`ethtool -k wlan0` (`rtw88_8822ce`) confirmed `generic-segmentation-offload: off` and `tcp-segmentation-offload: off [fixed]`**; `ethtool -K wlan0 gso on` exits 1. With GSO already off, a 2 s `live.apps` sample reproduced **`42.7 B/pkt` gap** (`2,891` NIC vs `1,952` attributed, 22 pkts), refuting GSO as the cause on `wlan0`. Updated `gso-spike.py` to sample `live.apps` and handle non-toggleable drivers. Pending owner sign-off on `D9` option 3 — optional bulk LAN `iperf3 -s` run to confirm large-MTU `<5%`.)*
+- [x] **G4 — Upload GSO undercount spike (`D9`)** · Deps: S.5
+  - Build: run `tests/host/gso-spike.py` as root (60 s iperf3 upload, GSO on vs off) to investigate ~42 B/pkt NIC vs `cgroup_skb` egress gap. *(2026-12-29: **`ethtool -k wlan0` (`rtw88_8822ce`) confirmed `generic-segmentation-offload: off` and `tcp-segmentation-offload: off [fixed]`**; `ethtool -K wlan0 gso on` exits 1. With GSO already off, a 2 s `live.apps` sample reproduced **`42.7 B/pkt` gap** (`2,891` NIC vs `1,952` attributed, 22 pkts), refuting GSO as the cause on `wlan0`. Updated `gso-spike.py` to sample `live.apps` and handle non-toggleable drivers. **Owner approved `D9` option 3 (2026-12-29):** disclose the ~42 B/pkt per-packet egress gap in UI/docs and update sum-check gate in `TR-1`.)*
   - Files: `tests/host/gso-spike.py`, `PLAN.md` (`D9`).
-  - Verify: tx attributed within 5% of NIC or UI disclosure + revised sum-check gate agreed by owner.
+  - Verify: `[VERIFIED 2026-12-29]` GSO refuted on `wlan0`; `D9` option 3 approved by owner (`TR-1` unblocked).
 - [ ] **G5 — Remaining host acceptance tests (`#4`, `#6`)** · Deps: L-C1–C6
   - Build: run live-throughput acceptance tests `#4` (Motrix torrent/UDP) and `#6` (daemon restart ≤5 s UI recovery) on physical Linux hardware. Test `#9` (zero outbound with collector) **PASS** (`ss -tunp`, 2026-12-29).
   - Files: `PLAN.md` (this slice), `docs/spike-ebpf-report.md`.
@@ -671,10 +671,10 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
 
 *Goal: make measurement limits, collector health, and database integrity completely transparent to users.*
 
-- [ ] **TR-1 — Resolve `G4` upload accounting or ship UI disclosure** · Deps: G4
-  - Build: apply `gso_segs` correction if `G4` spike brings tx within 5% of NIC; otherwise disclose the known upload gap in UI tooltips/docs and update sum-check gate (`D9`).
-  - Files: `crates/netwatch-ebpf/src/main.rs` or `app/src/lib/screens/{Dashboard,Apps}.tsx`, `docs/decisions.md`.
-  - Verify: spike-backed fix or owner-approved disclosure live and documented.
+- [ ] **TR-1 — Ship `D9` option 3 upload gap disclosure & revised sum-check gate** · Deps: G4
+  - Build: disclose the known ~42 B/pkt per-packet egress gap (WiFi L2/driver overhead; GSO refuted on `wlan0`) in UI tooltips/docs and update sum-check gate (`D9` option 3, approved 2026-12-29).
+  - Files: `app/src/lib/screens/{Dashboard,Apps}.tsx`, `TESTING.md`, `PLAN.md` (`D9`).
+  - Verify: owner-approved disclosure live and documented; sum-check gate updated.
 - [ ] **TR-2 — Verify locked `nfpm` container smoke tests across release tags** · Deps: P10.4, REL-5
   - Build: confirm `.deb`, `.rpm`, and `.pkg.tar.zst` install, validate desktop entry, and remove cleanly across `ubuntu:22.04`, `ubuntu:24.04`, `fedora:latest`, and `archlinux:latest`.
   - Files: `.github/workflows/release.yml`, `.github/workflows/hardening.yml`.
@@ -888,7 +888,7 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
 | **L-OQ3** | DECIDED (2026-11-19) | Ship partial attribution with explicit "TCP only" label if needed | `Live.tsx`, `Apps.tsx` |
 | **L-OQ4** | DECIDED (2026-11-19) | Wi-Fi signal/link from local sysfs (`—` when missing); `wireless/link` unit `[HYPOTHESIS]` | `interfaces_usage.rs` |
 | **D8** | REVERTED (2026-11-21) | Per-connection IPv6 reverted (`2249397`, verifier rejected ctx offsets); IPv6 counted per app in `BYTES` | `crates/netwatch-ebpf/src/main.rs`; spike tracked in `TR-3` |
-| **D9** | **PROPOSED** (pending owner) | Upload ~42 B/pkt GSO spike (`tests/host/gso-spike.py`): fix vs disclose gap | Blocks `G4` / `TR-1` |
+| **D9** | APPROVED (2026-12-29) | Option 3: GSO refuted on `wlan0` (`rtw88_8822ce`); disclose ~42 B/pkt per-packet egress gap in UI/docs and revise sum-check gate | Unblocks `TR-1` (`G4` closed) |
 | **D10** | **PROPOSED** (pending owner) | Scope boundary: `v1.0` adds zero new data sources | Governs Phases 13–17 |
 | **D11** | **PROPOSED** (pending owner) | Post-1.0 release sequence (`v1.1` → `v2.0`, 1 data source per release) | Governs Phases 18–23 |
 | **D12** | **PROPOSED** (pending owner) | Reshape 7 catalogue items for Linux/Wayland truthfulness & zero-outbound | See Vision & Reshaped Items below |
