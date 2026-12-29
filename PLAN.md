@@ -578,7 +578,7 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Files: `tests/host/attribution.py`, `crates/netwatchd/src/db.rs`, `crates/netwatchd/src/main.rs`, `docs/spike-ebpf-report.md`.
   - Verify: `[VERIFIED 2026-12-29 host]` recorded in `docs/spike-ebpf-report.md` §Stage 0 Host Checks.
 - [ ] **G4 — Upload GSO undercount spike (`D9`)** · Deps: S.5
-  - Build: run `tests/host/gso-spike.py` as root (60 s iperf3 upload, GSO on vs off) to investigate ~42 B/pkt NIC vs `cgroup_skb` egress gap. *(2026-12-29: `iperf3 3.22.2-1.1` and `ethtool` installed; pending root run with a real `NETWATCH_IPERF_PEER` host/IP.)*
+  - Build: run `tests/host/gso-spike.py` as root (60 s iperf3 upload, GSO on vs off) to investigate ~42 B/pkt NIC vs `cgroup_skb` egress gap. *(2026-12-29: **`ethtool -k wlan0` (`rtw88_8822ce`) confirmed `generic-segmentation-offload: off` and `tcp-segmentation-offload: off [fixed]`**; `ethtool -K wlan0 gso on` exits 1. With GSO already off, a 2 s `live.apps` sample reproduced **`42.7 B/pkt` gap** (`2,891` NIC vs `1,952` attributed, 22 pkts), refuting GSO as the cause on `wlan0`. Updated `gso-spike.py` to sample `live.apps` and handle non-toggleable drivers. Pending owner sign-off on `D9` option 3 — optional bulk LAN `iperf3 -s` run to confirm large-MTU `<5%`.)*
   - Files: `tests/host/gso-spike.py`, `PLAN.md` (`D9`).
   - Verify: tx attributed within 5% of NIC or UI disclosure + revised sum-check gate agreed by owner.
 - [ ] **G5 — Remaining host acceptance tests (`#4`, `#6`)** · Deps: L-C1–C6

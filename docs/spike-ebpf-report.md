@@ -831,13 +831,17 @@ Collector:        ebpf=attached, packets_seen=2,289, map_full=0
 - **CPU budget PASS:** `0.21%` (≤ `3.0%`).
 - **RSS budget PASS (12× drop):** boot `VmHWM` dropped from `376,628 kB` (`VmRSS: 191,316 kB`, `RssAnon: 181,332 kB`) to **`12,120 kB` at boot / `16,544 KiB` steady (~16.2 MiB, ≤ `150 MiB` budget)** after bounding `compact_old_connections()` to `COMPACT_BATCH = 5_000` in `crates/netwatchd/src/db.rs` and moving read-only pollers (`usage`, `rates`, `service`) to `pool` in `crates/netwatchd/src/main.rs`.
 - **Attribution & stream parity PASS:** over 60.5 s, `Attributed + Unattributed` = `1,516,001` vs NIC `1,511,818` (**100.3%**), with **92.3% of stream / 92.5% of NIC** attributed on light background traffic (`7.7%` unattributed). *(Shorter bursty 15 s windows still see minor phase skew between `rates.rs` and `ebpf.rs` clamped by `saturating_sub`.)*
-- **Startup full-scan bug caught & fixed:** post-restart journal showed `fetch_expired_rows` took `13.69 s` (returning `0 rows`, `1G` page-cache peak) because `ORDER BY c.id` forced SQLite into `SCAN c` instead of using `idx_connections_last_seen`. Changed to `ORDER BY c.last_seen_at, c.id` (`SEARCH c USING INDEX idx_connections_last_seen (last_seen_at<?)` verified via `EXPLAIN QUERY PLAN`; 21/21 `netwatchd` tests pass; rebuild/reinstall pending to confirm instant restart for `G5 #6`).
+- **Startup full-scan bug caught & fixed:** post-restart journal showed `fetch_expired_rows` took `13.69 s` (returning `0 rows`, `1G` page-cache peak) because `ORDER BY c.id` forced SQLite into `SCAN c` instead of using `idx_connections_last_seen`. Changed to `ORDER BY c.last_seen_at, c.id` (`SEARCH c USING INDEX idx_connections_last_seen (last_seen_at<?)`). **Re-verified on host (PID `191847`):** DB open `19:49:25.719Z` → eBPF attached `19:49:25.724950Z` → API serving `19:49:25.724971Z` (**`6 ms`** startup), `VmHWM: 13,468 kB` / `VmRSS: 13,468 kB` / `RssAnon: 3,572 kB`.
 - **Snapshot ratios (`/usage/summary`):** `today` = `3,409,573,408 / 3,606,500,415` (**94.5%** attributed); `range=1h` = `91,513,067 / 99,877,969` (**91.6%** attributed).
 - **Historical DB overcount:** `month.attributed` reads `3,465,365,929,692` (~3.46 TB) vs `month.total` `228,901,011,886` (~228 GB), driven by duplicate pre-fix `OpenCode` / `org.chromium.Chromium` rows from earlier binaries.
 
-### G4 — `tests/host/gso-spike.py` (awaiting root run against reachable server)
+### G4 — `tests/host/gso-spike.py` (GSO hypothesis REFUTED on `wlan0`)
 
-- `ethtool` (`/usr/bin/ethtool`) and `iperf3` (`3.22.2-1.1`) are both installed; requires root (`ethtool -K wlan0 gso off`) and a real `NETWATCH_IPERF_PEER` host/IP (the initial command failed with bash redirection on the literal `<iperf3-server-ip>` placeholder).
+- **Driver & offload state (`ethtool -i wlan0` / `ethtool -k wlan0`):** `rtw88_8822ce` (kernel `7.4.0-6-cachyos`, fw `9.9.15`) reports **`tcp-segmentation-offload: off`** (`tx-tcp-segmentation: off [fixed]`) and **`generic-segmentation-offload: off`**.
+- `sudo ethtool -K wlan0 gso on` exited status 1 — this driver does not enable GSO, so GSO was already **off** during all earlier `42.0 B/pkt` measurements.
+- **Confirmed gap with GSO off (2.0 s `live.apps` upload sample):** `NIC tx_bytes=2,891` (`22 pkts`, `131.4 B/pkt`) vs `attributed_up=1,952` (`67.5%`), **`gap=42.7 B/pkt`** — reproducing runs 14–16 (`42.0 B/pkt`). *(Public `iperf3` servers `iperf3.moji.fr`, `bouygues.iperf.fr`, `speedtest.wtnet.de`, `ping.online.net` were busy/unreachable during the 15 s bulk retry.)*
+- **Conclusion (`D9`):** **[REFUTED]** GSO is **not** the cause of the ~42 B/pkt upload gap on `wlan0` (`rtw88_8822ce`). Recommends **`D9` option 3** (document the known per-packet gap in UI/docs and revise sum-check gate under `TR-1`; optional 60 s bulk upload test on a LAN `iperf3 -s` server can confirm bulk MTU ratio `<5%`).
+- `tests/host/gso-spike.py` updated to check `generic-segmentation-offload: on`, sample 1 Hz `live.apps` instead of sliding `range=1h`, print `B/pkt` gap, and handle non-toggleable GSO drivers cleanly.
 
 ### G5 — Acceptance tests `#4`, `#6`, `#9`
 
