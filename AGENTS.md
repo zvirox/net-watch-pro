@@ -12,7 +12,7 @@
 3. Everything is local: no cloud, no telemetry, no outbound connections — this is a product promise and a hard constraint (PRD §1/§4).
 4. Freemium: free tier = live monitoring + per-app usage + 90-day history; Pro (offline license key) = advanced filters, CSV/JSON export, longer retention.
 5. The docs are the contract: UI follows DESIGN.md (locked Linear UI), schema follows DATABASE.md, endpoints follow API.md, structure follows ARCHITECTURE.md. Code that drifts from them is wrong.
-6. **Starship Control Ecosystem**: `crates/netwatch-api/src/starship_bridge.rs` provides the live daemon-backed `starship-plugin` JSON-RPC bridge (`nwp.status`, `nwp.interfaces`, `nwp.connections`, `nwp.network.capture_packets`, `network.query_top_talkers`, `network.audit_connections`), exposed via `net-watch-pro --mcp` stdio mode and a same-UID UDS listener started by the desktop app (`app/src-tauri/src/main.rs`). Moving the listener into `netwatchd` (or formally ratifying desktop-hosted) is tracked in `PLAN.md` `BRG-4`.
+6. **Starship Control Ecosystem**: `crates/netwatch-api/src/starship_bridge.rs` provides the live, read-only daemon-backed `starship-plugin` JSON-RPC bridge (`nwp.status`, `nwp.interfaces`, `nwp.connections`, `nwp.network.capture_packets`, `network.query_top_talkers`, `network.audit_connections`). **Host placement is final (`BRG-4`):** hosted by the unprivileged desktop app (`app/src-tauri/src/main.rs`) over `$XDG_RUNTIME_DIR/starship/bridges/nwp.sock` (same-UID `SO_PEERCRED`) and headless `net-watch-pro --mcp` stdio — *not* by root `netwatchd`, keeping user-session XDG paths and `starship-plugin` outside the privileged daemon while preserving `D1a` allowlist enforcement.
 
 ## 2. Source of Truth — Priority Order
 

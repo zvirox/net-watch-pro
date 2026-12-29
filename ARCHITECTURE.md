@@ -78,7 +78,7 @@ net-watch-pro/
 │   ├── netwatchd/                   # daemon binary: composition root
 │   │   ├── build.rs                 # copies target/netwatch_ebpf.o into OUT_DIR for embedding (P8.9)
 │   │   └── src/{app_usage,config,db,ebpf,live,main,pruner,rates,sampler,service,usage}.rs
-│   └── netwatch-api/                # API server: Unix-socket JSON routes, peer-cred auth (`peer.rs`), live `starship_bridge.rs` (`--mcp` stdio + desktop-hosted UDS; `BRG-4` tracks host placement)
+│   └── netwatch-api/                # API server: Unix-socket JSON routes, peer-cred auth (`peer.rs`), live read-only `starship_bridge.rs` (`--mcp` stdio + desktop-hosted UDS; ratified in `BRG-4`)
 │
 ├── app/                             # UI workspace (npm)
 │   ├── package.json · vite.config.ts · tsconfig.json

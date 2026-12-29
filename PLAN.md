@@ -629,10 +629,10 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Build: `serve_nwp_starship_socket()` serving `$XDG_RUNTIME_DIR/starship/bridges/nwp.sock` (same-UID `peer_cred()`, bounded client threads `7e360df`) and publishing `$XDG_DATA_HOME/starship/plugins/nwp.json`.
   - Files: `crates/netwatch-api/src/starship_bridge.rs`, `app/src-tauri/src/main.rs`.
   - Verify: wired at startup in `app/src-tauri/src/main.rs:461–474`.
-- [ ] **BRG-4 — Reconcile host process (desktop vs `netwatchd`) & docs** · Deps: BRG-3
-  - Build: decide whether desktop-hosted bridge (current code) is final or if `serve_nwp_starship_socket()` should move into `crates/netwatchd/src/main.rs`; update `AGENTS.md` §1 line 6 (still says unspawned prototype) and `API.md` §7.
-  - Files: `AGENTS.md`, `API.md`, optionally `crates/netwatchd/src/main.rs` and `app/src-tauri/src/main.rs`.
-  - Verify: docs match the actual hosting process with zero stale prototype wording.
+- [x] **BRG-4 — Reconcile host process (desktop vs `netwatchd`) & docs** · Deps: BRG-3
+  - Build: ratified desktop-hosted UDS (`app/src-tauri/src/main.rs`) + `--mcp` stdio as final host process (keeps user-session `$XDG_RUNTIME_DIR`/`$XDG_DATA_HOME`, same-UID `SO_PEERCRED`, and `starship-plugin` outside root `netwatchd` while preserving `D1a` allowlist). Updated `AGENTS.md` §1 line 6, `API.md` v1.11 §7 (incl. exact endpoint table matching `starship_bridge.rs`), and `ARCHITECTURE.md`. Verified all 6 tools are strictly read-only (`GET`-only).
+  - Files: `AGENTS.md`, `API.md`, `ARCHITECTURE.md`, `PLAN.md`.
+  - Verify: `[VERIFIED 2026-12-29]` docs match `app/src-tauri/src/main.rs` and `crates/netwatch-api/src/starship_bridge.rs` with zero stale prototype wording.
 
 **Definition of Done — Phase 11:** every exposed Starship tool serves live read-only daemon telemetry and `AGENTS.md`/`API.md` accurately describe the bridge host process.
 
@@ -983,7 +983,7 @@ GA-4 → Phase 18 (v1.1) / Phase 19 (v1.2) / Phase 20 (v1.3) → Phase 21 (v1.4)
 GA-4 → Phase 22 (v1.5) ; GA-4 → CE-1 → Phase 23 (v2.0+)
 ```
 
-**Parallelizable:** `G3`/`G4`/`G5` host runs, `AUD-13`, `BRG-4`, `REL-5`, `D.5`, and `TR-3` (IPv6 spike) are independent and can execute in parallel. Once `TR-6` lands, `PL-1`–`PL-7` can split across backend/CLI and UI tracks.
+**Parallelizable:** `G5` (`#4`/`#6`), `REL-5`, and `TR-3` (IPv6 spike) are independent and can execute in parallel. Once `TR-6` lands, `PL-1`–`PL-7` can split across backend/CLI and UI tracks.
 
 ---
 

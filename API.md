@@ -1,8 +1,8 @@
 # Net Watch Pro — API.md (Local API Reference)
 
-**Version:** 1.10 · **Date:** 2026-12-29
+**Version:** 1.11 · **Date:** 2026-12-29
 
-**Version history:** 1.10 (2026-12-29): sync §4/§5/§7 with live state — 25 REST endpoints (incl. `/usage/rate-history`), 5 stream channels (`net.rates`, `live.apps`), peer-gated `/health` (audit #3), and Starship Control desktop-hosted UDS server + all 6 live tools (`v0.9.2-beta.8`). 1.9 (2026-12-12): adds §7 Starship Control stdio bridge (`net-watch-pro --mcp`): `nwp.status`, `nwp.interfaces`, `nwp.connections` as honest proxies over the §2 daemon endpoints; manifest advertises `mcpCliArgs: ["--mcp"]`. (The previous fabricated in-memory bridge tools were removed.)
+**Version history:** 1.11 (2026-12-29): ratify desktop-hosted UDS + `--mcp` stdio as final host process for the Starship Control bridge (`PLAN.md` `BRG-4`) and align §7 tool endpoint table with `crates/netwatch-api/src/starship_bridge.rs`. 1.10 (2026-12-29): sync §4/§5/§7 with live state — 25 REST endpoints (incl. `/usage/rate-history`), 5 stream channels (`net.rates`, `live.apps`), peer-gated `/health` (audit #3), and Starship Control desktop-hosted UDS server + all 6 live tools (`v0.9.2-beta.8`). 1.9 (2026-12-12): adds §7 Starship Control stdio bridge (`net-watch-pro --mcp`): `nwp.status`, `nwp.interfaces`, `nwp.connections` as honest proxies over the §2 daemon endpoints; manifest advertises `mcpCliArgs: ["--mcp"]`. (The previous fabricated in-memory bridge tools were removed.)
 **Source of truth:** `PRD.md` (features, freemium gating) · `ARCHITECTURE.md` §5.3 (transport contract) · `DATABASE.md` (tables) · `PLAN.md` (Decisions ledger D1a–D5a)
 
 **Version history:** 1.3.1 (2026-11-17): reference the offline license key wire format in `AUTH_SECURITY.md` §2.4. 1.3.0 (2026-11-17): document the A2 icon resource endpoint and the `deleted_at` field on app details for soft-deleted history views. 1.2.1 (2026-11-17): clarify that soft-deleted apps are excluded from U1 `top_apps` so A1 ranking matches the dashboard summary. 1.2 (2026-11-15): Unix-socket + peer-credential transport replaces loopback+token (F-06/D1a); usage_endpoint_day aggregate shape beyond raw window (F-02/D2a); /usage/summary returns total/attributed/unattributed (F-03/D3a); timezone/cycle behavior documented (F-04/D4a). 1.4 (2026-11-19): add the `net.rates` 1 Hz stream, the `speed_unit` setting and the honest `no_collector` status value (`PLAN.md` Phase L). 1.5 (2026-11-19): add the in-memory 1-minute rate history endpoint and optional Wi-Fi signal/link fields on U3 (owner decisions L-OQ1/L-OQ4). 1.6 (2026-11-20): finalize the `live.apps` channel contract for Phase C (cgroup-id key, confidence, unattributed remainder). 1.7 (2026-11-20): expand S2 `drops` with real eBPF STATS counters; `live.apps` remainder computed from the same raw per-tick total as `net.rates`. 1.8 (2026-11-20): Phase D — `range` preset on U1/U2/U3/A1/A3, `15m` granularity, additive `range`/`cycle` data on U1, range-aware A1 usage, and the `range_default` setting; also documents the previously undocumented `budgets`/`state` fields on U1.
@@ -438,11 +438,11 @@ Coverage check (every DATABASE table is served):
 | `nwp.status` | 1 | `GET /api/v1/status` (S2) | The daemon's status JSON verbatim |
 | `nwp.interfaces` | 1 | `GET /api/v1/interfaces` (I1) | The daemon's interface list verbatim |
 | `nwp.connections` | 1 | `GET /api/v1/connections?limit=N` (C2) | The daemon's connection list verbatim |
-| `nwp.network.capture_packets` | 1 | `GET /api/v1/connections/live` & `/status` | Live flow snapshot / delta summary |
-| `network.query_top_talkers` | 1 | `GET /api/v1/apps` & `/usage/summary` | Ranked app bandwidth talkers |
-| `network.audit_connections` | 1 | `GET /api/v1/connections/live` & `/apps` | Active connection audit summary |
+| `nwp.network.capture_packets` | 1 | `GET /api/v1/status`, `/usage/summary` (optional), & `/connections/live` | Live flow snapshot / delta summary |
+| `network.query_top_talkers` | 1 | `GET /api/v1/apps?limit=N` | Ranked app bandwidth talkers |
+| `network.audit_connections` | 1 | `GET /api/v1/connections/live` & `/status` | Active connection audit summary |
 
-When the daemon socket is unreachable, times out, or answers non-200/non-JSON, the tool call fails with that fact — never a fabricated success. The desktop shell remains a thin window/tray/link layer; `--mcp` and UDS dispatch delegate directly to `netwatch-api`. Hosting placement (`app/src-tauri` vs `netwatchd`) is tracked in `PLAN.md` (`BRG-4`).
+When the daemon socket is unreachable, times out, or answers non-200/non-JSON, the tool call fails with that fact — never a fabricated success. The desktop shell remains a thin window/tray/link layer; `--mcp` and UDS dispatch delegate directly to `netwatch-api`. **Host placement is final (`BRG-4`):** the unprivileged desktop app (`app/src-tauri/src/main.rs`) hosts the UDS bridge (and `--mcp` stdio) — *not* root `netwatchd` — so `$XDG_RUNTIME_DIR` / `$XDG_DATA_HOME` stay user-owned, `peer_cred()` matches the desktop UID, and root `netwatchd` stays isolated from `starship-plugin` while still enforcing the `D1a` allowlist on `/run/netwatch-pro/api.sock`.
 
 ---
 
