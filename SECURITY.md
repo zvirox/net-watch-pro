@@ -31,10 +31,10 @@ legal action against good-faith research that respects user privacy.
 ## Scope — in
 
 - The `netwatchd` root daemon: privilege boundary, capability use, the
-  localhost API (`AUTH_SECURITY.md`), token handling, SQLite data handling.
+  localhost Unix-socket API (`AUTH_SECURITY.md`), peer-credential allowlist handling, SQLite data handling.
 - The Tauri UI shell: IPC surface, CSP, capability grants, tray.
 - Packaging/installer: systemd unit hardening, post-install scripts,
-  repo/package signing (INTEGRATIONS.md §3).
+  package signing (`INTEGRATIONS.md` §3).
 - Anything that could make the app break its **zero-outbound** promise.
 
 ## Scope — out

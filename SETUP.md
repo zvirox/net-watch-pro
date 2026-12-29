@@ -1,7 +1,7 @@
 # SETUP.md — Developer Setup Guide
 
-**Version:** 2.0
-**Last Updated:** 2026-11-25
+**Version:** 2.1
+**Last Updated:** 2026-12-29
 **Applies to:** Local development and CI on Linux (`x86_64` / `aarch64`)
 
 ---
@@ -73,4 +73,4 @@ npm --prefix app run dev
 
 - **`no target/netwatch_ebpf.o` compile warning:** Expected unless `cargo run -p xtask -- bpf` was run. The daemon starts cleanly in `no_collector` state and reports it honestly in Diagnostics.
 - **Tauri tray / WebKit build errors:** Confirm `webkit2gtk-4.1` and `libayatana-appindicator` dev headers are installed.
-- **Linear UI gate (`check:linear`) failure:** The Linear design system (`DESIGN.md` v3.0) is final and locked; remove any blur, translucency, box-shadow in dark mode, glow, or hardcoded off-token colors.
+- **Linear UI gate (`check:linear`) failure:** The Linear design system (`DESIGN.md` v3.1) is final and locked; remove any blur, unapproved translucency, glow, green/teal hue, non-`--shadow-card` box-shadow, or hardcoded off-token colors.

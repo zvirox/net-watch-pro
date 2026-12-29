@@ -1,7 +1,7 @@
 # INTEGRATIONS.md — Third-Party Service Registry
 
 **Version:** 1.1 · **Date:** 2026-11-15  
-**Sources:** `PRD.md` §4 (non-goals), §6.1 #9 (license) · `ARCHITECTURE.md` §5.2 ("third-party services: none at runtime"), §8.3 (env vars) · `AUTH_SECURITY.md` §2.3 (license flow) · `docs/decisions.md` (owner decisions D1–D7)
+**Sources:** `PRD.md` §4 (non-goals), §6.1 #9 (license) · `ARCHITECTURE.md` §5.2 ("third-party services: none at runtime"), §8.3 (env vars) · `AUTH_SECURITY.md` §2.3 (license flow) · `PLAN.md` (Decisions ledger D1–D14)
 
 **Version history:** 1.1 (2026-11-15): §4 Future Integration Contract marked non-binding/archived per finding F-10; §4.2 Payments pre-written spec is reference only, not MVP path.
 

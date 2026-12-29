@@ -1,6 +1,6 @@
 # Feature Catalogue — Vision Index & Release Mapping
 
-This catalogue indexes the 23 vision sections from the original Net Watch Pro vision document, mapped to their target releases per `docs/ROADMAP.md` (2026-11-23).
+This catalogue indexes the 23 vision sections from the original Net Watch Pro vision document, mapped to their target releases per [PLAN.md](../PLAN.md) (consolidated roadmap).
 
 | # | Vision Section | Target Release | Notes |
 |---|---|---|---|

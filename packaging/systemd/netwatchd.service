@@ -49,8 +49,8 @@ RemoveIPC=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
-# 0022 keeps the API socket reachable by the unprivileged UI today; the
-# peer-credential UID allowlist (D1a) will narrow that at the socket layer.
+# Restrict default file modes on the root daemon; the API socket explicitly sets
+# 0660 with NETWATCH_API_GID and enforces the SO_PEERCRED UID allowlist (D1a).
 UMask=0077
 # /var/lib/netwatch-pro and /run/netwatch-pro are the only writable paths.
 ReadWritePaths=/var/lib/netwatch-pro /run/netwatch-pro

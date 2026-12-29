@@ -1,6 +1,6 @@
 # AGENTS.md — Rulebook for AI Coding Assistants
 
-**Version:** 1.4 · **Date:** 2026-11-25
+**Version:** 1.5 · **Date:** 2026-12-29
 **Every AI assistant working in this repo must follow these rules.** They are binding, not suggestions. When a rule is unclear, ask the user. When a rule conflicts with a source-of-truth file, see §3.
 
 ---
@@ -8,11 +8,11 @@
 ## 1. Project Summary (5 lines)
 
 1. **Net Watch Pro** is a Linux network-traffic monitor and per-app data-usage tracker — monitor-only MVP, firewall features come later, step by step (PRD §12).
-2. Two processes: a root systemd daemon (`netwatchd`, Rust + Tokio + Aya eBPF) that observes traffic and writes SQLite, and an unprivileged **Tauri 2 + React 19 + Tailwind CSS v4 + Zustand + ECharts** UI using the **final & locked Linear Design System** (`DESIGN.md` v3.0). They talk only over a localhost Unix socket with `SO_PEERCRED` peer-credential authorization (ARCHITECTURE.md; D1a).
+2. Two processes: a root systemd daemon (`netwatchd`, Rust + Tokio + Aya eBPF) that observes traffic and writes SQLite, and an unprivileged **Tauri 2 + React 19 + Tailwind CSS v4 + Zustand + ECharts** UI using the **final & locked Linear Design System** (`DESIGN.md` v3.1). They talk only over a localhost Unix socket with `SO_PEERCRED` peer-credential authorization (ARCHITECTURE.md; D1a).
 3. Everything is local: no cloud, no telemetry, no outbound connections — this is a product promise and a hard constraint (PRD §1/§4).
 4. Freemium: free tier = live monitoring + per-app usage + 90-day history; Pro (offline license key) = advanced filters, CSV/JSON export, longer retention.
 5. The docs are the contract: UI follows DESIGN.md (locked Linear UI), schema follows DATABASE.md, endpoints follow API.md, structure follows ARCHITECTURE.md. Code that drifts from them is wrong.
-6. **Starship Control Ecosystem (Prototype Bridge)**: `crates/netwatch-api/src/starship_bridge.rs` provides the `starship-plugin` JSON-RPC bridge library (`build_nwp_bridge`), currently tested standalone with sample responses and not yet spawned inside `netwatchd`.
+6. **Starship Control Ecosystem**: `crates/netwatch-api/src/starship_bridge.rs` provides the live daemon-backed `starship-plugin` JSON-RPC bridge (`nwp.status`, `nwp.interfaces`, `nwp.connections`, `nwp.network.capture_packets`, `network.query_top_talkers`, `network.audit_connections`), exposed via `net-watch-pro --mcp` stdio mode and a same-UID UDS listener started by the desktop app (`app/src-tauri/src/main.rs`). Moving the listener into `netwatchd` (or formally ratifying desktop-hosted) is tracked in `PLAN.md` `BRG-4`.
 
 ## 2. Source of Truth — Priority Order
 
@@ -64,7 +64,7 @@ Exception: if the docs contradict each other, the priority order in §2 decides 
 - Changed an endpoint? Update API.md (+ `docs/api-contract.md`). Changed the schema? DATABASE.md first, then a migration. Changed tokens/components? DESIGN.md. The doc update is part of the same change, not a follow-up.
 
 ### 4.6 Certainty convention: [HYPOTHESIS] / [VERIFIED]
-- Any claim about kernel/eBPF behavior that is **not yet measured** must be tagged `[HYPOTHESIS]` in the docs (see `docs/decisions.md` D1–D7 and Appendix B of `PLAN-FIX-INSTRUCTIONS.md`).
+- Any claim about kernel/eBPF behavior that is **not yet measured** must be tagged `[HYPOTHESIS]` in the docs (see `PLAN.md` Decisions ledger, D1–D14).
 - After the eBPF spike (`spikes/ebpf-accounting/` + `docs/spike-ebpf-report.md`), re-tag as `[VERIFIED: spike-ebpf-report §n]` or `[REFUTED]`.
 - Do not present guesses as contracts; code must not follow unmeasured `[HYPOTHESIS]` claims.
 
@@ -96,7 +96,7 @@ Additional standing rules:
 - Every commit message: Conventional Commits (ARCHITECTURE.md §8.1), referencing the task.
 - If you cannot verify a change (no build, no tests runnable), say so in the summary — never claim verification you didn't perform.
 - If a task turns out bigger than the plan predicted, stop, re-plan, and report — don't improvise scope.
-- **A phase is not done until it is released** (owner directive, 2026-11-18). When every P-task and the phase DoD in `PLAN.md` are verified, complete the planned release in the *same* change — do not ask for permission again for a tag the plan already names. Sequence: (1) add the `CHANGELOG.md` entry for the planned tag with today's date and update its link refs; (2) tick the phase's release box in `CHECKLIST.md`; (3) commit (`docs(release): …`) so every artifact is inside the tagged commit; (4) create the **annotated** tag named in `PLAN.md` §1 / the phase DoD; (5) push commit **and** tag; (6) publish the GitHub release with `gh release create <tag> --prerelease` (source-only through Phase 8; attach packages from Phase 8 onward). Stop and report only if the plan names no tag, credentials fail, or publishing errors — never guess a version or skip the release.
+- **A phase is not done until it is released** (owner directive, 2026-11-18). When every P-task and the phase DoD in `PLAN.md` are verified, complete the planned release in the *same* change — do not ask for permission again for a tag the plan already names. Sequence: (1) add the `CHANGELOG.md` entry for the planned tag with today's date and update its link refs; (2) tick the phase's release box in `PLAN.md`; (3) commit (`docs(release): …`) so every artifact is inside the tagged commit; (4) create the **annotated** tag named in `PLAN.md`; (5) push commit **and** tag; (6) publish the GitHub release with `gh release create <tag> --prerelease` (source-only through Phase 8; attach packages from Phase 8 onward). Stop and report only if the plan names no tag, credentials fail, or publishing errors — never guess a version or skip the release.
 
 ---
 

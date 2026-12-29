@@ -1,9 +1,9 @@
 # MCP.md — AI Assistant Tooling via Model Context Protocol
 
-**Version:** 1.2 · **Date:** 2026-11-25
-**Related:** `AGENTS.md` (assistant behavior rulebook) · `ARCHITECTURE.md` §8.3 (env vars) · `DATABASE.md` (schema the DB tools may read) · `docs/decisions.md` (owner decisions D1–D14)
+**Version:** 1.3 · **Date:** 2026-12-29
+**Related:** `AGENTS.md` (assistant behavior rulebook) · `ARCHITECTURE.md` §8.3 (env vars) · `DATABASE.md` (schema the DB tools may read) · `PLAN.md` (Decisions ledger D1–D14)
 
-**Version history:** 1.1 (2026-11-15): MCP dev tooling only. 1.2 (2026-11-25): updated stack to React 19 / Tailwind CSS v4 / Linear UI and noted prototype Starship Control bridge status.
+**Version history:** 1.1 (2026-11-15): MCP dev tooling only. 1.2 (2026-11-25): updated stack to React 19 / Tailwind CSS v4 / Linear UI and noted prototype Starship Control bridge status. 1.3 (2026-12-29): reflect live Starship `--mcp` + desktop-hosted UDS bridge and peer-credential Unix-socket transport (`D1a`, no API token).
 
 > **Important distinction:** the *product* Net Watch Pro makes zero outbound connections (PRD, AGENTS.md §5). MCP servers here are **developer tooling for the assistant working on the repo**, not part of the product — they never ship in the app, never run as root, and never touch `/var/lib/netwatch-pro` except through the explicitly allowed read-only DB connection below.
 
@@ -25,7 +25,7 @@
 |---|---|---|
 | **filesystem** | Repo-wide reading/searching of the 9 spec files + code once scaffolding starts, with paths pinned to the project root | Core |
 | **sqlite** | Inspect schema/seed/accuracy data against `netwatch.db` copies; verify DATABASE.md ↔ schema conformance | Core (post-P2.4) |
-| **github** | Issues, PRs, release tracking for the PLAN.md/CHECKLIST.md release flow | Recommended |
+| **github** | Issues, PRs, release tracking for the `PLAN.md` release flow | Recommended |
 | **browser (Playwright)** | Drive the Tauri webview/dev URL to verify DESIGN.md §7/§8 states (loading/empty/error) against the running app | Recommended (post-P0.4) |
 | **docs / context7** | Up-to-date library docs for Tauri 2, React 19, Tailwind CSS v4, Aya, sqlx — reduces hallucinated APIs | Optional |
 
@@ -109,7 +109,7 @@ Standard `mcpServers` JSON — works in any MCP-compatible client (OpenCode, Cla
   }
 }
 ```
-- Targets the Tauri dev webview URL (`tauri dev` serves the frontend; ARCHITECTURE.md §4) — the daemon API stays out of reach: the browser profile must not hold the API token (the WS client fetches it via the Tauri helper, not the browser).
+- Targets the Tauri dev webview URL (`tauri dev` serves the frontend; ARCHITECTURE.md §4) — the daemon Unix socket stays out of reach of ordinary browser profiles (authorization is `SO_PEERCRED` against `/etc/netwatch-pro/allowed-uids`, `D1a`).
 - **Allowed tools:** `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_console_messages`, `browser_take_screenshot`, `browser_resize`.
 - **Blocked tools:** `browser_file_upload` (except into onboarding test fixtures), download-related tools by default.
 - **Why:** state verification (loading/empty/error/focus rings) against DESIGN.md §7/§8 without touching the daemon.
@@ -171,7 +171,7 @@ Record pass/fail in the PR that changes MCP.md or the client config.
 | **C:** Tool list empty | Server downgraded to unauthenticated mode after 401 | Fix token first; restart server. |
 | **D:** Browser shows blank/white page | Vite dev server not running, or wrong port | Start `tauri dev` first; confirm the URL matches the dev server output. |
 | **D:** Tools hang | Playwright downloading browsers on first run | Run `npx playwright install chromium` once; allow it to finish. |
-| **D:** Can't reach daemon API from browser | **Expected** — token isn't in browser storage by design (§3.4) | Test API separately with curl + token; don't bypass the design. |
+| **D:** Can't reach daemon API from browser | **Expected** — browsers cannot speak to the Unix-socket API directly (`D1a`) | Test API separately with `curl --unix-socket /run/netwatch-pro/api.sock` as an allowed UID; don't bypass the design. |
 | **E:** "Library not found" | Wrong library id casing | Use `resolve-library-id` first, then the returned id verbatim. |
 | Any: server silently absent | JSON syntax / duplicate `mcpServers` keys after merge | Validate JSON; keep one `mcpServers` object; check client logs. |
 | Any: env var sent literally (`${VAR}`) | Client doesn't expand env in args/env blocks | Set values via the client's env passthrough or wrapper script; never paste real values here. |

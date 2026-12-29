@@ -1,11 +1,11 @@
 # TESTING.md — Test Plan
 
 **Version:** 1.3 · **Date:** 2026-11-25
-**Sources:** `PRD.md` §9/§11 (metrics, DoD) · `FEATURES.md` (per-feature behavior + acceptance criteria) · `API.md` §1–2 (contracts, error codes) · `ARCHITECTURE.md` §4/§9 (tests/ layout, budgets) · `DESIGN.md` v3.0 (locked Linear UI invariants) · `docs/decisions.md` (owner decisions D1–D14)
+**Sources:** `PRD.md` §9/§11 (metrics, DoD) · `FEATURES.md` (per-feature behavior + acceptance criteria) · `API.md` §1–2 (contracts, error codes) · `ARCHITECTURE.md` §4/§9 (tests/ layout, budgets) · `DESIGN.md` v3.1 (locked Linear UI invariants) · `PLAN.md` (Decisions ledger D1–D14)
 
-**Version history:** 1.1 (2026-11-15): apply plan-fix findings — accuracy harness redefined (F-03/D3a), auth matrix → UID allowlist (F-06/D1a), timezone/billing-cycle cases (F-04/D4a), cgroup identity cases (F-05/D5a), kernel VM matrix not containers (F-08), write-rate test (F-09). 1.2 (2026-11-19): F11 live-throughput unit and acceptance cases from `docs/LIVE-THROUGHPUT-PLAN.md` §9.
+**Version history:** 1.1 (2026-11-15): apply plan-fix findings — accuracy harness redefined (F-03/D3a), auth matrix → UID allowlist (F-06/D1a), timezone/billing-cycle cases (F-04/D4a), cgroup identity cases (F-05/D5a), kernel VM matrix not containers (F-08), write-rate test (F-09). 1.2 (2026-11-19): F11 live-throughput unit and acceptance cases (`PLAN.md` Phase L).
 
-> **Working rule (binding):** tests are generated **for one feature at a time**, together with the feature code, and **must pass before the next feature starts** — same gate as FEATURES.md §11 (build → test green → update PLAN/CHECKLIST → user confirmation).
+> **Working rule (binding):** tests are generated **for one feature at a time**, together with the feature code, and **must pass before the next feature starts** — same gate as FEATURES.md §11 (build → test green → update `PLAN.md` → user confirmation).
 
 ---
 
@@ -49,7 +49,7 @@
 | History volumes | `tests/fixtures/db/seed_*.sql`: 10 k rows (UI virtualization), 90-day spread (pagination), 1-year soak profile (P10.3), empty db, single-row db. |
 | Clock | Injectable `Clock` trait in `netwatch-core`; tests pin `now` — rollup buckets, retention pruning, month boundaries all deterministic (F2 timezone cases). |
 | Daemon down / errors | Kill/deferred-start in integration tests; UI e2e uses a **mock socket server** serving canned snapshots/deltas/errors from fixtures (F1 frozen/disconnect states). Auth is peer-credential — tests run as allowed UID vs denied UID. |
-| Kernel matrix | **Linux host + distro containers**: eBPF verification requires host kernel testing (`docs/vm-matrix-runbook.md` updated for post-beta host runs); container smoke (`ubuntu:24.04`, `archlinux:latest`, `fedora:41` in `.github/workflows/hardening.yml`) tests maintainer scripts. |
+| Kernel matrix | **Linux host + distro containers**: eBPF verification requires host kernel testing (`PLAN.md` `G3`–`G5`); container smoke (`ubuntu:24.04`, `archlinux:latest`, `fedora:41` in `.github/workflows/hardening.yml`) tests maintainer scripts. Manual VM package matrix is retired (`G6`). |
 | Rate limits | Integration tests fire 6th export / 121st read and assert 429 + `Retry-After` shape. |
 | Theme/screenshots | Headless Chromium capture runs in light + dark at `1280x800` and `1024x640` (minimum window dimensions) covering all 9 locked Linear UI screens. |
 
@@ -351,7 +351,7 @@ bash packaging/tests/test-upgrade.sh && bash packaging/tests/test-uninstall.sh
 
 ## 7. Host Acceptance Checklist (pre-release; per PRD §11 + FEATURES.md)
 
-Run on physical Linux host hardware with real eBPF attached (`docs/vm-matrix-runbook.md` updated for post-beta host runs; VM release-package tests retired).
+Run on physical Linux host hardware with real eBPF attached (`PLAN.md` `G3`–`G5`; VM release-package tests permanently retired per `G6`).
 
 **Install & onboarding**
 - [ ] Install via each channel works; no dependency surprises
@@ -394,7 +394,7 @@ For each feature F1→F10 (FEATURES.md order):
 1. Write the feature code and its tests in the **same change** (unit + integration + e2e rows from §4 table).
 2. Run the relevant subset: `cargo test` / `npm run test` / targeted Playwright spec — **all green**.
 3. New dev-deps used by the tests get user approval at that moment (AGENTS.md §5).
-4. Update PLAN.md/CHECKLIST.md (tick task + add "tests green" note), FEATURES.md §0 status.
+4. Update `PLAN.md` (tick slice + add verification note), `FEATURES.md` §0 status.
 5. **Stop. Wait for user confirmation.** A failing test blocks moving on — no "will fix later" parking.
 
 ---

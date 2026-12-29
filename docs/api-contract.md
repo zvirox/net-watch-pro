@@ -33,11 +33,12 @@ Status mapping: 400 QUERY_INVALID · 401 AUTH_INVALID · 403 PERMISSION_DENIED/E
 | Connections | `GET /connections` · `GET /connections/{id}` · `GET /connections/live` |
 | Exports (Pro) | `POST /exports` · `GET /exports/{id}` · `GET /exports/{id}/content` |
 | Apps | `GET /apps` · `GET /apps/{id}` · `GET /apps/{id}/icon` · `GET /apps/{id}/usage` · `GET /apps/{id}/endpoints` |
-| Usage | `GET /usage/summary` · `GET /usage/timeline` · `GET /usage/interfaces` |
+| Usage | `GET /usage/summary` · `GET /usage/timeline` · `GET /usage/interfaces` · `GET /usage/rate-history` |
 | Interfaces | `GET /interfaces` · `PATCH /interfaces/{id}` |
 | Settings | `GET /settings` · `PUT /settings/{key}` |
 | License | `GET /license` · `POST /license/activate` · `DELETE /license` |
 | Stream | socket frame stream → channels `live.connections`, `status`, `usage.totals`, `net.rates`, `live.apps` |
+| Starship Bridge | `net-watch-pro --mcp` stdio + desktop UDS (`$XDG_RUNTIME_DIR/starship/bridges/nwp.sock`, same-UID `SO_PEERCRED`): 6 live tools proxying §2 endpoints (`API.md` §7) |
 
 `GET /status` `drops`: `{ ring_buffer_dropped: 0, bpf_packets_seen, bpf_loopback_skipped, bpf_map_full }` — the three `bpf_*` counters mirror the eBPF `STATS` map (zeros with no collector); `ring_buffer_dropped` is `0` in Phase C because the collector uses a map, not a ring buffer.
 

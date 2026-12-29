@@ -18,7 +18,7 @@ not imported by `netwatchd`, adds no runtime dependency to the product, and
 changes no product behaviour. Its only job is to replace the `[HYPOTHESIS]`
 kernel claims in the docs with measurements, then let the owner accept (or
 reject) `docs/spike-ebpf-report.md`. Contract:
-`docs/LIVE-THROUGHPUT-PLAN.md` §5.
+`PLAN.md` Phase L (`L-B1`).
 
 The earlier C/libbpf spike (`../ebpf-accounting/`) produced **no measurements**:
 attach returned `-EPERM` because `/sys/fs/cgroup` was bpffs and `CAP_BPF` was

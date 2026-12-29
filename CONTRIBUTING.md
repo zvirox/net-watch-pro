@@ -6,10 +6,10 @@ We welcome contributions to Net Watch Pro! Because it runs a privileged Linux eB
 
 ## Before You Start
 
-1. Read `AGENTS.md`, `DESIGN.md`, and `docs/decisions.md` before changing behavior or UI.
-2. **UI Style Lock (`DESIGN.md` v3.0):** The **Linear Design System** (`#050505` / `#111213` dark, `#F3F4F6` / `#FFFFFF` light, solid surfaces, zero blur/glow/dark-shadow) is **final and locked**. PRs introducing glassmorphism, translucency, glows, or unapproved visual restyling will fail `npm --prefix app run check:linear`.
+1. Read `AGENTS.md`, `DESIGN.md`, and `PLAN.md` (Decisions ledger) before changing behavior or UI.
+2. **UI Style Lock (`DESIGN.md` v3.1):** The **Linear Design System** (`#1C1C1C` / `#292929` dark, `#F8F9FA` / `#FFFFFF` light, Royal blue primary accent, zero green/teal hues, `--shadow-card` depth only, solid 1px hairline borders) is **final and locked**. PRs introducing glassmorphism, translucency, glows, green/teal hues, or unapproved visual restyling will fail `npm --prefix app run check:linear`.
 3. **Never touch packet payloads or add network calls** from `netwatchd` or `app/`. Privacy invariants in `PRD.md` §10 and `SECURITY.md` are non-negotiable.
-4. Check `CHECKLIST.md` and `docs/ROADMAP.md` to confirm whether your change belongs to current stabilization/gates (`v0.9.3`–`v1.0.0`) or post-1.0 releases.
+4. Check `PLAN.md` to confirm whether your change belongs to current stabilization/gates (`v0.9.3`–`v1.0.0`) or post-1.0 phases.
 
 ---
 
@@ -39,5 +39,5 @@ cargo test --workspace
 
 - Keep commits small, focused, and tied to a single feature, fix, or doc update.
 - Preserve existing comments and docstrings unless the code they document changes.
-- Update `CHANGELOG.md` and `CHECKLIST.md` only when verified by real command output or host evidence.
+- Update `CHANGELOG.md` and `PLAN.md` only when verified by real command output or host evidence.
 - Any change to eBPF programs, Polkit helpers (`packaging/polkit/`), or `SO_PEERCRED` peer checks (`crates/netwatch-api/src/peer.rs`) must update `AUTH_SECURITY.md` and `SECURITY.md` in the same PR.

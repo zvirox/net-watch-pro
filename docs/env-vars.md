@@ -20,4 +20,4 @@ Removed: `NETWATCH_API_ADDR`, `NETWATCH_API_TOKEN_FILE` (Unix socket + peer-cred
 
 Secrets: none at rest — the per-boot API token is retired; authorization is via the root-owned allowed-UID list (not a secret value).
 
-Dev template: `.env.example` (repo root) mirrors this list for local runs; copy it to `.env` only if you need to override defaults. Nothing reads `.env` yet — the daemon lands in Phase 1 (PLAN.md P1.1).
+Dev template: `.env.example` (repo root) mirrors this list for local runs; copy it to `.env` only if you need to override defaults. `netwatchd` reads these from the process environment (systemd unit / shell).

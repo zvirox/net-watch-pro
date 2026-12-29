@@ -252,8 +252,8 @@ pub const RATE_HISTORY_CAPACITY: usize = 60;
 ///
 /// One point per minute (a newer sample in the current minute replaces the
 /// previous one), so 60 points cover the last hour at a resolution smoother
-/// than the four 15-minute rollups (owner L-OQ1, `docs/LIVE-THROUGHPUT-PLAN.md`
-/// §9). Process memory only — lost on restart by design. The 1 Hz rate task
+/// than the four 15-minute rollups (owner L-OQ1, `PLAN.md` Phase L).
+/// Process memory only — lost on restart by design. The 1 Hz rate task
 /// feeds it; the API serves a snapshot on U4. No new dependency: a plain
 /// `std::sync::Mutex` guards a small `VecDeque`.
 #[derive(Debug, Default)]

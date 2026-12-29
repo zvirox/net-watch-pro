@@ -87,4 +87,4 @@ For each workload, record: interface delta, attributed total, per-app split, una
 ## Notes
 
 - This environment does not have rustup/nightly or VMs, so the spike **cannot be executed here**. The scaffolding (Cargo.toml, rust-toolchain.toml) is ready; a developer with rustup and VM access should run it.
-- All kernel/eBPF claims in product docs remain `[HYPOTHESIS]` until the spike report verifies them (see `docs/decisions.md`, `AGENTS.md` §4.6).
+- All kernel/eBPF claims in product docs remain `[HYPOTHESIS]` until the spike report verifies them (see `PLAN.md` Decisions ledger, `AGENTS.md` §4.6).

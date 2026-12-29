@@ -1,7 +1,7 @@
 # AUTH_SECURITY.md — Authentication & Security Design
 
 **Version:** 1.3.2 · **Date:** 2026-11-21
-**Sources:** `PRD.md` §4/§10 (non-goals, risks) · `ARCHITECTURE.md` §5.3/§7/§8.3 (API, errors, env) · `API.md` §1 (auth, roles, limits) · `DATABASE.md` §6 (access rules) · `REAPM.md` §12 (reference security model) · `docs/decisions.md` (owner decisions D1a–D5a)
+**Sources:** `PRD.md` §4/§10 (non-goals, risks) · `ARCHITECTURE.md` §5.3/§7/§8.3 (API, errors, env) · `API.md` §1 (auth, roles, limits) · `DATABASE.md` §6 (access rules) · `REAPM.md` §12 (reference security model) · `PLAN.md` (Decisions ledger D1a–D14)
 
 **Version history:** 1.3.1 (2026-11-17): define the offline license key wire format and embedded public-key location. 1.3 (2026-11-15): peer-credential UID allowlist replaces per-boot token + Polkit helper (F-06/D1a); CORS/CSRF/Origin become N/A on Unix socket; capability list updated for measured set (F-05/D5a); secrets section reflects no per-boot token at rest. 1.3.2 (2026-11-21): debug-only `NETWATCH_LICENSE_PUBLIC_KEY` override for owner testing of Pro/free flows; compiled out of release binaries, so shipped verifiers still trust only the embedded public key. 
 

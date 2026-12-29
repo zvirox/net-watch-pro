@@ -1,13 +1,13 @@
 # FEATURES.md — MVP Feature Build Guides
 
-**Version:** 1.3 · **Date:** 2026-11-25
-**Sources:** `PRD.md` §6.1 (the 10 MVP features + F11) · `PLAN.md`/`CHECKLIST.md` (task mapping) · `DESIGN.md` v3.0 (Final & Locked Linear UI) · `API.md`/`DATABASE.md` (contracts) · `docs/decisions.md` (owner decisions D1–D14)
+**Version:** 1.4 · **Date:** 2026-12-29
+**Sources:** `PRD.md` §6.1 (the 10 MVP features + F11) · `PLAN.md` (task mapping & Decisions ledger D1–D14) · `DESIGN.md` v3.1 (Final & Locked Linear UI) · `API.md`/`DATABASE.md` (contracts)
 
-**Version history:** 1.1 (2026-11-15): apply plan-fix findings. 1.2 (2026-11-19): add F11 live throughput (`docs/LIVE-THROUGHPUT-PLAN.md`). 1.3 (2026-11-25): synchronize status tracker with `v0.9.2-beta.5` implementation + locked Linear UI.
+**Version history:** 1.1 (2026-11-15): apply plan-fix findings. 1.2 (2026-11-19): add F11 live throughput (`PLAN.md` Phase L). 1.3 (2026-11-25): synchronize status tracker with `v0.9.2-beta.5` implementation + locked Linear UI. 1.4 (2026-12-29): sync with `v0.9.2-beta.8` + post-beta.8 audit fixes (`G8` expiry recheck shipped in `28f266e`), `DESIGN.md` v3.1, and consolidated `PLAN.md`.
 
 > **Working agreement (binding):**
 > 1. Build **one feature at a time**, top to bottom in the order below.
-> 2. After finishing a feature: update `PLAN.md` + `CHECKLIST.md` (tick task boxes, tag if the phase completes), then **stop and wait for the user's confirmation** before starting the next.
+> 2. After finishing a feature: update `PLAN.md` (tick task boxes, tag if the phase completes), then **stop and wait for the user's confirmation** before starting the next.
 > 3. Each feature's build order maps to PLAN.md task IDs — do not invent tasks; if a gap appears, add it to PLAN.md first.
 > 4. Prerequisite: Phases 0–1 of PLAN.md (foundation + walking skeleton) are complete before Feature 1 starts.
 
@@ -27,22 +27,22 @@
 | F8 | Settings (lean) | §6.1 #8 | Phase 7 | `GET/PUT /settings`, `PATCH /interfaces/{id}` | `settings`, `interfaces` | Settings (§8.7) |
 | F9 | Freemium mechanics | §6.1 #9 | Phase 6 | `/license*`, `POST /exports`, gating on C2/T2 | `license` | Upgrade modal (§8.8), History locks |
 | F10 | Updates & packaging | §6.1 #10 | Phase 8', 11 | `GET /health` (version) | `schema_migrations` | Onboarding, About |
-| F11 | Live throughput | §6.1 #11 | new Phase A–D (`docs/LIVE-THROUGHPUT-PLAN.md`) | `WS net.rates`, `WS live.apps` (Phase C), `speed_unit` | derived from `/sys/class/net` counters | Dashboard (Network now), Apps |
+| F11 | Live throughput | §6.1 #11 | Phase L (`PLAN.md`) | `WS net.rates`, `WS live.apps`, `speed_unit` | derived from `/sys/class/net` counters | Dashboard (Network now), Apps |
 
-Current implementation status (`v0.9.2-beta.5`, Linear UI locked per `DESIGN.md` v3.0; UI design & navigation across all 9 React screens complete; host-root eBPF validation & G1–G8 stabilization gates tracked in `docs/ROADMAP.md` and `CHECKLIST.md`):
+Current implementation status (`v0.9.2-beta.8` + audit fixes through `2488e6f`, Linear UI locked per `DESIGN.md` v3.1; UI design & navigation across all 9 React screens complete; host-root eBPF checks `G3`–`G5`, `L-C7`/`L-C8` tracked in `PLAN.md`):
 
 | # | Feature | Status |
 |---|---|---|
-| F1 | Live Connections view | `[x]` Implemented (daemon `FLOWS` map IPv4 episodes + `live.connections` WS/REST + Linear `Live.tsx` screen) |
-| F2 | Per-app usage accounting | `[x]` Implemented (cgroup `BYTES` eBPF counters + 15m rollups + sysfs totals + Unattributed row; G1/G5/IPv6 spikes open in `docs/ROADMAP.md`) |
+| F1 | Live Connections view | `[x]` Implemented (daemon `FLOWS` map IPv4 episodes + IPv4 proto/port parsing `a123084` + `live.connections` WS/REST + Linear `Live.tsx` screen) |
+| F2 | Per-app usage accounting | `[x]` Implemented (cgroup `BYTES` eBPF counters + 15m rollups + sysfs totals + Unattributed row; `G3`/`G4`/`TR-3` IPv6 spike open in `PLAN.md`) |
 | F3 | Dashboard | `[x]` Implemented (KPI StatCards + sparklines, Throughput line chart, App Usage Split donut, Top Apps, Interfaces & Cycle Budgets in `Dashboard.tsx`) |
 | F4 | App detail page | `[x]` Implemented (`AppDetail.tsx`: Overview/Connections/Endpoints tabs, confidence badge, soft-delete handling) |
 | F5 | Local history | `[x]` Implemented (`History.tsx`: keyset pagination, multi-filter Free/Pro gating, 15m bar timeline, 90/365d pruning) |
-| F6 | Daemon + install experience | `[x]` Implemented (Polkit `enable-monitoring` helper, `SO_PEERCRED` allowlist, `Onboarding.tsx` + Demo mode + `Diagnostics.tsx`; live host root re-check tracked in Stage 0 G3–G5) |
-| F7 | Tray integration | `[x]` Implemented (`app/src-tauri` system tray menu + tooltip + daemon stop option; DE runtime behavior tested on Linux host) |
-| F8 | Settings (lean) | `[x]` Implemented (`Settings.tsx`: 7 tabs, budgets, interface policies, retention, daemon control; ThemeToggle intentionally in `TitleBar` only per locked `DESIGN.md` v3.0) |
-| F9 | Freemium mechanics | `[x]` Implemented (offline Ed25519 `NWP1-` key verifier, `Upgrade.tsx` modal, CSV/JSON export with formula escaping; G8 expiry recheck scheduled before paid keys) |
-| F10 | Updates & packaging | `[x]` Implemented (`packaging/nfpm.yaml` for `.deb`/`.rpm`/`.pkg.tar.zst` + CI release & container smoke; signed releases & manual host matrix tests tracked in Stage 0/`v0.9.3`) |
+| F6 | Daemon + install experience | `[x]` Implemented (Polkit `enable-monitoring` helper hardened in `G7`, `SO_PEERCRED` allowlist, `Onboarding.tsx` + Demo mode + `Diagnostics.tsx`; live host checks `G3`–`G5` open in `PLAN.md`) |
+| F7 | Tray integration | `[x]` Implemented (`app/src-tauri` system tray menu + tooltip + quit-not-daemon; DE runtime behavior tested on Linux host) |
+| F8 | Settings (lean) | `[x]` Implemented (`Settings.tsx`: 7 tabs, budgets, interface policies, retention, daemon control; ThemeToggle intentionally in `TitleBar` only per locked `DESIGN.md` v3.1) |
+| F9 | Freemium mechanics | `[x]` Implemented (offline Ed25519 `NWP1-` key verifier, runtime expiry recheck `28f266e` (`G8`), `Upgrade.tsx` modal, direct CSV/JSON export with formula escaping `738282b`) |
+| F10 | Updates & packaging | `[x]` Implemented (`packaging/nfpm.yaml` for `.deb`/`.rpm`/`.pkg.tar.zst` + CI release & container smoke; `REL-5` SHA pin & `deb` `polkit` dep check open in `PLAN.md`) |
 | F11 | Live throughput | `[x]` Implemented (1 Hz `/sys/class/net` EMA engine, `net.rates`, `live.apps`, 60-sample rate history, `speed_unit` toggle) |
 
 ---
@@ -467,7 +467,7 @@ N/A for UI beyond About/onboarding captions; failure states live in F6's paths.
 
 ## 10a. F11 — Live Throughput (Phase A)
 
-**Goal:** the Dashboard shows the PC's current download/upload speed in Mbps (MB/s selectable), refreshed every second with a 60-second sparkline, and the status chip never claims a collector is running when it is not. Full requirement and acceptance checks: `docs/LIVE-THROUGHPUT-PLAN.md`.
+**Goal:** the Dashboard shows the PC's current download/upload speed in Mbps (MB/s selectable), refreshed every second with a 60-second sparkline, and the status chip never claims a collector is running when it is not. Full requirement and acceptance checks: `PLAN.md` Phase L.
 
 **Data contracts:** `WS net.rates` (snapshot on subscribe, then 1 Hz); settings key `speed_unit` (`mbps|mbytes`, migration 0005); `GET /status` `ebpf:no_collector`. No new endpoint for Phase A.
 
@@ -477,11 +477,11 @@ N/A for UI beyond About/onboarding captions; failure states live in F6's paths.
 
 ### 10b. F11 Phase D — usage over time and the data cycle
 
-**Goal:** one remembered range preset (`1h`/`24h`/`7d`/`30d`/`cycle`) drives the Dashboard totals, timeline and top apps together, the per-app Apps list and detail, and a billing-cycle card with bytes used, days left and budget state. Full scope: `docs/LIVE-THROUGHPUT-PLAN.md` §7.
+**Goal:** one remembered range preset (`1h`/`24h`/`7d`/`30d`/`cycle`) drives the Dashboard totals, timeline and top apps together, the per-app Apps list and detail, and a billing-cycle card with bytes used, days left and budget state. Full scope: `PLAN.md` Phase L (`L-D1`–`D5`).
 
 **Data contracts:** `?range=` on U1/U2/U3/A1/A3; automatic `15m`/`hour`/`day` buckets; `range_default` setting (migration 0006); U1 `range`/`cycle` fields. No new stream channels.
 
-**Build order (completed in `v0.9.2-beta.5` + locked Linear UI):** docs (`DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md` + `api-contract.md`) -> range resolver + timezone/cycle tests in `calendar.rs` -> range-aware endpoints -> `useDaemonStore` shared `rangePreset` -> `Dashboard.tsx` selector/cards/charts/cycle card -> `Apps.tsx` ranking and range-aware `AppDetail.tsx` -> F12 tests.
+**Build order (completed in `v0.9.2-beta.5`–`beta.8` + locked Linear UI):** docs (`DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md` + `api-contract.md`) -> range resolver + timezone/cycle tests in `calendar.rs` -> range-aware endpoints -> `useDaemonStore` shared `rangePreset` -> `Dashboard.tsx` selector/cards/charts/cycle card -> `Apps.tsx` ranking and range-aware `AppDetail.tsx` -> F12 tests.
 
 ---
 
@@ -493,7 +493,7 @@ N/A for UI beyond About/onboarding captions; failure states live in F6's paths.
 - F9 depends on F5's 403 scaffold and F8's settings ceiling — both land before it.
 - F10 is last because it packages everything; its F6-dependent parts arrive early.
 
-**After each feature:** tick its PLAN.md/CHECKLIST.md boxes, bump the status table in §0, tag if a phase completed — then **stop and wait for the user's confirmation**. Do not start the next feature until confirmed.
+**After each feature:** tick its `PLAN.md` boxes, bump the status table in §0, tag if a phase completed — then **stop and wait for the user's confirmation**. Do not start the next feature until confirmed.
 
 ---
 

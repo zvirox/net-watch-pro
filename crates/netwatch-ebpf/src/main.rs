@@ -45,8 +45,8 @@ static BYTES: HashMap<u64, Counts> = HashMap::with_max_entries(MAX_CGROUPS, 0);
 
 /// Per-socket flow identity and absolute counters, keyed by socket cookie.
 /// `bpf_get_socket_cookie` is measured-legal in cgroup_skb (spike report §Sixth);
-/// tuple fields come straight from `__sk_buff`. Supports IPv4 (`family == 2`)
-/// and IPv6 (`family == 10`) (Decision D8 / Task 5).
+/// tuple fields come straight from `__sk_buff`. Tracks IPv4 (`family == 2`)
+/// flows only; IPv6 bytes remain in `BYTES` per app (D8 reverted in 2249397).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Flow {

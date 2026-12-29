@@ -156,16 +156,15 @@ flowchart LR
 
 ---
 
-## Starship Control Integration *(Preview Bridge Module)*
+## Starship Control Integration
 
 Net Watch Pro is a self-contained monitoring application. You can watch live bandwidth graphs, check per-app totals, and inspect active connections without any extra software.
 
-A standalone JSON-RPC integration bridge module (`crates/netwatch-api/src/starship_bridge.rs` built on `starship-plugin`) is included in the workspace for connecting with [Starship Control](https://github.com/zvirox/starship-control) ([Releases](https://github.com/zvirox/starship-control/releases)). Note: daemon startup spawning and live SQLite telemetry wiring inside `netwatchd` remain queued in `PLAN.md` Phase 12 (`P12.2`–`P12.3`).
+An integrated JSON-RPC bridge (`crates/netwatch-api/src/starship_bridge.rs`, built on `starship-plugin`) connects with [Starship Control](https://github.com/zvirox/starship-control) ([Releases](https://github.com/zvirox/starship-control/releases)) using live HTTP-over-UDS queries against `/run/netwatch-pro/api.sock` — via both `net-watch-pro --mcp` stdio mode and the desktop-hosted UDS server (`$XDG_RUNTIME_DIR/starship/bridges/nwp.sock`, `SO_PEERCRED` same-UID checked). Hosting placement (desktop vs `netwatchd`) is tracked in `PLAN.md` (`BRG-4`).
 
-### Target Capabilities (Phase 12)
+### Live Capabilities
 
-- **Instant Bandwidth Diagnosis**: Query active top talkers and recent packet/flow summaries over `$XDG_RUNTIME_DIR/starship/bridges/nwp.sock`.
-- **Quick Daily Totals**: Query per-app usage totals directly from local SQLite rollups.
+- **Instant Bandwidth Diagnosis**: `nwp.status`, `nwp.interfaces`, `nwp.connections`, `nwp.network.capture_packets`, `network.query_top_talkers`, and `network.audit_connections` backed by the live daemon API.
 - **Strict Local Privilege Boundary**: Manifest discovery via `$XDG_DATA_HOME/starship/plugins/nwp.json` paired with Linux `SO_PEERCRED` peer-credential checks so only processes running under your UID can connect — zero network ports opened.
 
 ---
@@ -211,9 +210,9 @@ Official Linux releases ship exclusively as native `.deb`, `.rpm`, and `.pkg.tar
 | :--- | :--- | :--- |
 | **Background Daemon** | Rust + Tokio + Aya eBPF (`netwatchd`) | Low-overhead socket byte accounting and local SQLite persistence |
 | **Desktop Shell** | Tauri 2 (`netwatch-app`) | Unprivileged desktop window, tray indicator, and socket client |
-| **Frontend UI** | React 19 + TypeScript + Tailwind CSS v4 | Final & locked Linear Design System (`DESIGN.md` v3.0; dark `#050505` & light `#F3F4F6`) |
+| **Frontend UI** | React 19 + TypeScript + Tailwind CSS v4 | Final & locked Linear Design System (`DESIGN.md` v3.1; dark `#1C1C1C` & light `#F8F9FA`, Royal blue accent) |
 | **Charts and State** | Apache ECharts 6 + Zustand | Smooth 1 Hz throughput charts and reactive usage tables |
-| **Automation Bridge** | `starship-plugin` SDK *(prototype module)* | JSON-RPC bridge module in `netwatch-api` (daemon wiring tracked in `PLAN.md` Phase 12) |
+| **Automation Bridge** | `starship-plugin` SDK | Live daemon-backed `--mcp` stdio + desktop-hosted UDS JSON-RPC bridge (`PLAN.md` Phase 11) |
 
 ---
 

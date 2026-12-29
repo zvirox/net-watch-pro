@@ -73,4 +73,4 @@ print("RECORDING=%s" % ("true" if s.get("recording") else "false"))
 [ "$RECORDING" = "true" ] || fail "expected recording=true, got $RECORDING"
 pass "status reports ebpf=attached and recording=true with no manual steps"
 
-echo "HOST CHECK PASSED — record [VERIFIED] in CHECKLIST.md P8.11 with this output."
+echo "HOST CHECK PASSED — record [VERIFIED] in PLAN.md P8.11 with this output."

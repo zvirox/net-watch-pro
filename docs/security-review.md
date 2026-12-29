@@ -13,7 +13,7 @@ The UID allowlist **is enforced** in code. `serve_unix` wraps the listener in
 `PeerCredListener` (`crates/netwatch-api/src/lib.rs:106-108`); `accept()` calls
 `stream.peer_cred()` and applies `PeerPolicy::accept_decision()` before returning
 the connection (`crates/netwatch-api/src/peer.rs:180-205`). Disallowed peers are
-dropped before HTTP parsing. The old warning in `docs/LIVE-THROUGHPUT-PLAN.md`
+dropped before HTTP parsing. The old warning in the historical live-throughput plan (`PLAN.md` Phase L)
 has been corrected. The stale placeholder module `netwatch-api/src/auth.rs` was
 removed — `peer.rs` is the single authorization authority.
 
@@ -58,7 +58,7 @@ The locked release packaging matrix runs in clean CI **containers** (`ubuntu:22.
 
 ## Future privileged components
 
-Per `docs/ROADMAP.md` §3 and `docs/decisions.md` D13, any future code that executes
+Per `PLAN.md` (`D13` and post-1.0 gates), any future code that executes
 with root or `CAP_NET_ADMIN` privileges requires an explicit security review entry
 in this document before implementation begins. This includes:
 
