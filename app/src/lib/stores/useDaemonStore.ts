@@ -371,11 +371,41 @@ export const useDaemonStore = create<DaemonStoreState>((set, get) => {
         if (Array.isArray(d.apps)) {
           set({ liveApps: holdOrder(d.apps) });
         }
-      } else if (f.channel === 'live.connections' && f.data && typeof f.data === 'object') {
-        const d = f.data as { rows?: LiveConnectionRow[]; data?: LiveConnectionRow[] };
-        const list = d.rows ?? d.data;
-        if (Array.isArray(list)) {
-          set({ liveConnections: list });
+      } else if (f.channel === 'live.connections') {
+        // API.md §3: `snapshot` carries `data: LiveConnectionRow[]`; `delta`
+        // carries top-level `added` / `updated` / `removed`.
+        const raw = f as {
+          kind?: string;
+          data?: unknown;
+          added?: LiveConnectionRow[];
+          updated?: Array<Partial<LiveConnectionRow> & { id: number }>;
+          removed?: number[];
+        };
+        if (raw.kind === 'delta') {
+          set((prev) => {
+            const byId = new Map(prev.liveConnections.map((r) => [r.id, r]));
+            if (Array.isArray(raw.added)) {
+              for (const row of raw.added) byId.set(row.id, row);
+            }
+            if (Array.isArray(raw.updated)) {
+              for (const patch of raw.updated) {
+                const cur = byId.get(patch.id);
+                if (cur) byId.set(patch.id, { ...cur, ...patch });
+              }
+            }
+            if (Array.isArray(raw.removed)) {
+              for (const id of raw.removed) byId.delete(id);
+            }
+            return { liveConnections: Array.from(byId.values()) };
+          });
+        } else if (Array.isArray(raw.data)) {
+          set({ liveConnections: raw.data as LiveConnectionRow[] });
+        } else if (raw.data && typeof raw.data === 'object') {
+          const d = raw.data as { rows?: LiveConnectionRow[]; data?: LiveConnectionRow[] };
+          const list = d.rows ?? d.data;
+          if (Array.isArray(list)) {
+            set({ liveConnections: list });
+          }
         }
       }
     });

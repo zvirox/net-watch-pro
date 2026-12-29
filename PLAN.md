@@ -511,13 +511,13 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Files: `crates/netwatch-ebpf/src/main.rs`, `crates/netwatchd/src/ebpf.rs`, `crates/netwatchd/src/app_usage.rs`, `app/src/lib/stores/live-apps.ts`, `app/src/lib/stores/live-apps.test.ts`.
   - Verify: `live-apps.test.ts` and real-host collector verification in `docs/spike-ebpf-report.md` §Phase C.
 - [ ] **L-C7 — Real-host GUI check: Apps live speed columns** · Deps: L-C1–C6, G5
-  - Build: verify `Apps.tsx` live speed columns and ~2 s `holdOrder` stabilization in desktop GUI against live root daemon.
-  - Files: `app/src/lib/screens/Apps.tsx`, `app/src/lib/stores/live-apps.ts`.
-  - Verify: real desktop GUI run recorded (in-browser mock verified; host desktop check still pending).
+  - Build: verify `Apps.tsx` live speed columns and ~2 s `holdOrder` stabilization in desktop GUI against live root daemon. *(2026-12-29 host check: `live.apps` WS verified streaming 36 rows on `/run/netwatch-pro/api.sock`; fixed `Apps.tsx` to respect `holdOrder()` ordering on `sortBy === 'speed'`, fixed Unattributed footer `colSpan={2}`, removed synthetic `MiniRowSpark`, and added `unescape_systemd_unit` in `app_names.rs` for `\x2d` scope names.)*
+  - Files: `app/src/lib/screens/Apps.tsx`, `app/src/lib/stores/live-apps.ts`, `app/src/lib/stores/useDaemonStore.ts`.
+  - Verify: reinstall rebuilt `net-watch-pro` and verify visually on live desktop GUI (API + unit checks green).
 - [ ] **L-C8 — Real-host GUI check: Live Connections rows** · Deps: L-C1–C6, P2.2, G5
-  - Build: verify `Live.tsx` renders live IPv4 rows from `FLOWS` map episodes (protocol/ports via `a123084`, initial bytes via `c4f9ad0`, map eviction via `5c6548d`) and shows empty state only when idle.
-  - Files: `app/src/lib/screens/Live.tsx`, `crates/netwatchd/src/ebpf.rs`.
-  - Verify: real desktop GUI run recorded (code implemented; host desktop check still pending).
+  - Build: verify `Live.tsx` renders live IPv4 rows from `FLOWS` map episodes (protocol/ports via `a123084`, initial bytes via `c4f9ad0`, map eviction via `5c6548d`) and shows empty state only when idle. *(2026-12-29 host check: fixed bug where `useDaemonStore.ts` dropped `live.connections` array `snapshot` frames and ignored `delta` frames. Running `/usr/bin/netwatchd` PID 718 is still Dec 13 `v0.9.2-beta.8`, so all 4,073 live rows still report `protocol: "other"`, `remote_port: 0`, `bpf_map_full: 8716` until rebuilt daemon is installed; stale Nov 15 `/usr/local/bin/netwatchd` also exists.)*
+  - Files: `app/src/lib/screens/Live.tsx`, `app/src/lib/stores/useDaemonStore.ts`, `crates/netwatchd/src/ebpf.rs`.
+  - Verify: install rebuilt `netwatchd` + `net-watch-pro`, restart `netwatchd.service`, and verify real TCP/UDP rows + ports + map eviction in desktop GUI.
 - [x] **L-C9 — Degraded path honest everywhere** · Deps: L-C1–C6
   - Build: `NETWATCH_DISABLE_EBPF` and failed attach render honestly across chip, Dashboard, Live, Diagnostics.
   - Files: `app/src/lib/screens/{Dashboard,Live,Diagnostics}.tsx`, `spikes/ebpf-aya/verify_degraded.sh`.

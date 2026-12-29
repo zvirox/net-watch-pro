@@ -160,6 +160,7 @@ fn display_for(path: &str, desktop: &[(String, String)]) -> (String, &'static st
                 name = name[..index].to_string();
             }
         }
+        let name = unescape_systemd_unit(&name);
         if let Some((_, display)) = desktop
             .iter()
             .find(|(hint, _)| hint.eq_ignore_ascii_case(&name))
@@ -170,6 +171,7 @@ fn display_for(path: &str, desktop: &[(String, String)]) -> (String, &'static st
             return (name, "high");
         }
     }
+    let leaf = unescape_systemd_unit(&leaf);
     if let Some((_, display)) = desktop
         .iter()
         .find(|(hint, _)| hint.eq_ignore_ascii_case(&leaf))
@@ -177,6 +179,38 @@ fn display_for(path: &str, desktop: &[(String, String)]) -> (String, &'static st
         return (display.clone(), "high");
     }
     (leaf, "low")
+}
+
+/// Decode systemd unit-name `\xHH` escapes (e.g. `antigravity\x2dapp` ->
+/// `antigravity-app`). Invalid escape sequences are preserved verbatim.
+#[must_use]
+pub fn unescape_systemd_unit(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\'
+            && i + 3 < bytes.len()
+            && bytes[i + 1] == b'x'
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 2]), hex_val(bytes[i + 3]))
+        {
+            out.push((hi << 4) | lo);
+            i += 4;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn desktop_names() -> Vec<(String, String)> {
@@ -222,4 +256,34 @@ fn desktop_names() -> Vec<(String, String)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unescapes_systemd_hex_sequences() {
+        assert_eq!(
+            unescape_systemd_unit(r"antigravity\x2dapp"),
+            "antigravity-app"
+        );
+        assert_eq!(
+            unescape_systemd_unit(r"flatpak-ai.storyteller.artcraft\x2dlauncher"),
+            "flatpak-ai.storyteller.artcraft-launcher"
+        );
+        assert_eq!(unescape_systemd_unit(r"bad\xZZescape"), r"bad\xZZescape");
+        assert_eq!(unescape_systemd_unit("plain"), "plain");
+    }
+
+    #[test]
+    fn display_for_unescapes_before_desktop_match() {
+        let desktop = vec![("antigravity-app".to_string(), "Antigravity".to_string())];
+        let (name, conf) = display_for(
+            r"/sys/fs/cgroup/user.slice/app-antigravity\x2dapp-12345.scope",
+            &desktop,
+        );
+        assert_eq!(name, "Antigravity");
+        assert_eq!(conf, "high");
+    }
 }

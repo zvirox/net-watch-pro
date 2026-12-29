@@ -25,25 +25,6 @@ const SORT_OPTIONS = [
     { id: 'name', label: 'Name' },
 ];
 
-function MiniRowSpark({ seed }: { seed: number }) {
-    const heights = [30, 55, 40, 80, 65, 90, 50].map((v, i) => ((v + seed * (i + 3)) % 85) + 15);
-    const pts = heights
-        .map((y, idx) => `${idx * 12},${Math.round(20 - (y / 100) * 18)}`)
-        .join(' L ');
-    return (
-        <svg viewBox="0 0 72 20" className="w-16 h-5 inline-block" aria-hidden="true">
-            <path
-                d={`M ${pts}`}
-                fill="none"
-                stroke="var(--sky)"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-            />
-        </svg>
-    );
-}
-
 export const Apps: React.FC = () => {
     const { appsList, liveApps, summary, rangePreset, speedUnit, setRangePreset, openAppDetail } =
         useDaemonStore();
@@ -56,6 +37,11 @@ export const Apps: React.FC = () => {
         return match ? match.down_bps + match.up_bps : 0;
     };
 
+    const liveIndexFor = (name: string) => {
+        const idx = liveApps.findIndex((r) => r.name.toLowerCase() === name.toLowerCase());
+        return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+    };
+
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
         const list = appsList.filter((row) => row.name.toLowerCase().includes(q));
@@ -63,7 +49,15 @@ export const Apps: React.FC = () => {
             return [...list].sort((a, b) => a.name.localeCompare(b.name));
         }
         if (sortBy === 'speed') {
-            return [...list].sort((a, b) => liveRateFor(b.name) - liveRateFor(a.name));
+            // Respect `holdOrder()` ordering computed in `useDaemonStore` (L-C7)
+            // instead of re-sorting raw speeds on every 1 Hz frame.
+            return [...list].sort((a, b) => {
+                const idxDiff = liveIndexFor(a.name) - liveIndexFor(b.name);
+                if (idxDiff !== 0) return idxDiff;
+                return (
+                    b.usage.range.down + b.usage.range.up - (a.usage.range.down + a.usage.range.up)
+                );
+            });
         }
         return [...list].sort(
             (a, b) =>
@@ -165,12 +159,6 @@ export const Apps: React.FC = () => {
                 );
             },
         },
-        {
-            key: 'trend',
-            header: 'Trend',
-            align: 'right',
-            render: (row) => <MiniRowSpark seed={row.id} />,
-        },
     ];
 
     return (
@@ -226,17 +214,15 @@ export const Apps: React.FC = () => {
                 footerRow={
                     <tr className="bg-[var(--bg-surface-2)] text-[var(--text-muted)]">
                         <td className="py-2.5 px-4 font-medium">Unattributed / system</td>
-                        <td className="py-2.5 px-4 text-right tabular-nums">—</td>
-                        <td className="py-2.5 px-4 text-right tabular-nums">—</td>
+                        <td className="py-2.5 px-4 text-right tabular-nums" colSpan={2}>
+                            {formatBytes(unattributedBytes)} total
+                        </td>
                         <td className="py-2.5 px-4 tabular-nums">
                             {totalRangeBytes > 0
                                 ? `${Math.round((unattributedBytes / totalRangeBytes) * 100)}%`
                                 : '0%'}
                         </td>
-                        <td className="py-2.5 px-4 text-right tabular-nums">
-                            {formatBytes(unattributedBytes)}
-                        </td>
-                        <td className="py-2.5 px-4" />
+                        <td className="py-2.5 px-4 text-right tabular-nums">—</td>
                     </tr>
                 }
             />
