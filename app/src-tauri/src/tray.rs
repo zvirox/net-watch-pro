@@ -12,6 +12,36 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const TRAY_ID: &str = "nwp-main";
 /// Event carrying the "pause UI notifications" checkbox state to the UI.
 pub const PAUSE_EVENT: &str = "tray://pause-notifications";
+/// Default tooltip shown before the first `usage.totals` frame arrives.
+pub const DEFAULT_TOOLTIP: &str = "Net Watch Pro — monitoring";
+
+/// Logical menu action triggered from the system tray (PRD Flow 6, R5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayAction {
+    /// Bring the main window to the foreground.
+    Open,
+    /// Toggle desktop notification muting inside the UI only.
+    PauseNotifications,
+    /// Exit the UI process only; never stops `netwatchd`.
+    QuitUiOnly,
+}
+
+/// Map a tray menu item id to a typed action. Unknown ids are ignored.
+#[must_use]
+pub fn parse_menu_action(id: &str) -> Option<TrayAction> {
+    match id {
+        "open" => Some(TrayAction::Open),
+        "pause_notifications" => Some(TrayAction::PauseNotifications),
+        "quit" => Some(TrayAction::QuitUiOnly),
+        _ => None,
+    }
+}
+
+/// Honest error message when a DE lacks a tray host (e.g. stock GNOME).
+#[must_use]
+pub fn missing_tray_error() -> String {
+    "tray icon unavailable".to_string()
+}
 
 /// Build the tray icon and its menu. Failure is reported to the caller, which
 /// logs it as degraded state instead of aborting startup.
@@ -50,18 +80,20 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let pause_for_event = pause.clone();
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
-        .tooltip("Net Watch Pro — monitoring")
+        .tooltip(DEFAULT_TOOLTIP)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_main(app),
-            "pause_notifications" => {
-                let checked = pause_for_event.is_checked().unwrap_or(false);
-                let _ = app.emit(PAUSE_EVENT, checked);
-            }
-            "quit" => app.exit(0), // UI only — the root daemon keeps running.
-            _ => {}
-        })
+        .on_menu_event(
+            move |app, event| match parse_menu_action(event.id().as_ref()) {
+                Some(TrayAction::Open) => show_main(app),
+                Some(TrayAction::PauseNotifications) => {
+                    let checked = pause_for_event.is_checked().unwrap_or(false);
+                    let _ = app.emit(PAUSE_EVENT, checked);
+                }
+                Some(TrayAction::QuitUiOnly) => app.exit(0), // UI only — the root daemon keeps running.
+                None => {}
+            },
+        )
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { .. } = event {
                 show_main(tray.app_handle());
@@ -76,5 +108,30 @@ fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_ids_map_strictly_and_quit_is_ui_only() {
+        assert_eq!(parse_menu_action("open"), Some(TrayAction::Open));
+        assert_eq!(
+            parse_menu_action("pause_notifications"),
+            Some(TrayAction::PauseNotifications)
+        );
+        assert_eq!(parse_menu_action("quit"), Some(TrayAction::QuitUiOnly));
+        assert_eq!(parse_menu_action("stop_daemon"), None);
+        assert_eq!(parse_menu_action("unknown"), None);
+    }
+
+    #[test]
+    fn tray_constants_and_degraded_error_match_contract() {
+        assert_eq!(TRAY_ID, "nwp-main");
+        assert_eq!(PAUSE_EVENT, "tray://pause-notifications");
+        assert!(DEFAULT_TOOLTIP.contains("Net Watch Pro"));
+        assert_eq!(missing_tray_error(), "tray icon unavailable");
     }
 }

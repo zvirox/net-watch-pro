@@ -296,7 +296,7 @@ async fn enable_monitoring(window: WebviewWindow) -> Result<(), String> {
 async fn set_tray_tooltip(app: tauri::AppHandle, text: String) -> Result<(), String> {
     let icon = app
         .tray_by_id(tray::TRAY_ID)
-        .ok_or_else(|| "tray icon unavailable".to_string())?;
+        .ok_or_else(tray::missing_tray_error)?;
     icon.set_tooltip(Some(text))
         .map_err(|error| error.to_string())
 }

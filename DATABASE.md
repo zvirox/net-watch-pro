@@ -435,13 +435,34 @@ Forward-only, numbered sqlx migrations; each runs in one transaction (SQLite DDL
 | 0004 | `0004_daemon_events.sql` | `daemon_events` + `idx_daemon_events_occurred` |
 | 0005 | `0005_speed_unit.sql` | insert `speed_unit` = `mbps` into `settings` (live throughput, Phase A) |
 | 0006 | `0006_range_default.sql` | insert `range_default` = `24h` into `settings` (Phase D) |
-| 0007+ | future | forward-only additive changes; destructive changes only via expand→migrate→contract with a documented release gap |
+| 0007 | `0007_app_budgets.sql` | `app_budgets` table (`app_id` PK/FK, `daily_limit_mb`, `monthly_limit_mb`) for custom per-app budget overrides (PRD `S10`) |
+| 0008+ | future | forward-only additive changes; destructive changes only via expand→migrate→contract with a documented release gap |
 
 Runtime rules (from ARCHITECTURE.md §5.4/§8.2): `PRAGMA foreign_keys=ON`, `journal_mode=WAL`, `synchronous=NORMAL` set on every connection open; migrations embedded in the binary; the daemon refuses to start on an unknown/newer schema (honest degraded state, not silent best-effort).
 
 ---
 
-## 9. Governance
+## 9. Table ↔ `PRD.md` §7 Story Traceability (`PLAN.md` `D.5`, verified 2026-12-29)
+
+All 11 tables in migrations `0001`–`0007` (`schema_migrations`, `settings`, `license`, `interfaces`, `apps`, `connections`, `usage_rollup_15m`, `usage_endpoint_day`, `usage_interface_15m`, `daemon_events`, `app_budgets`) map to active PRD stories and endpoints (see `PRD.md` §13.1):
+
+| Table | Migration | `PRD.md` §7 stories | Primary API |
+|---|---|---|---|
+| `schema_migrations` | `0001` | *(internal ledger — Flag F4)* | *(never exposed)* |
+| `settings` | `0001` (+`0005`/`0006`) | S3, S9, S10, S12, S13, S15 | `GET/PUT /settings/{key}` |
+| `license` | `0001` | S16, S17 | `GET/POST /license*`, `DELETE /license` |
+| `interfaces` | `0001` | S5, S9 | `GET /interfaces`, `PATCH /interfaces/{id}`, `GET /usage/interfaces` |
+| `apps` | `0002` | S1, S2, S4, S7, S8, S10, S13 | `GET /apps*`, `GET /connections*`, `WS live.apps` |
+| `connections` | `0002` | S1, S2, S6, S7, S8, S13, S16, S17 | `GET /connections*`, `POST /exports`, `WS live.connections` |
+| `usage_rollup_15m` | `0003` | S3, S4, S5, S6, S7, S10, S17 | `GET /usage/summary`, `/timeline`, `GET /apps*` |
+| `usage_endpoint_day` | `0003` | S7, S8, S13, S16 | `GET /connections`, `GET /apps/{id}/endpoints` |
+| `usage_interface_15m` | `0003` | S3, S5, S9 | `GET /usage/summary`, `GET /usage/interfaces` |
+| `daemon_events` | `0004` | S11, S13 | `GET /diagnostics`, `GET /events` |
+| `app_budgets` | `0007` | S10 | `GET/PUT/DELETE /apps/{id}/budget`, `GET /usage/summary` |
+
+---
+
+## 10. Governance
 
 Same model as ARCHITECTURE.md §10: binding file; changes bump the version here and ship as a new migration. `docs/db-schema.md` in the repo mirrors §2–§5 (generated check: doc drift fails CI).
 

@@ -187,6 +187,17 @@ async fn seed_usage_schema(pool: &sqlx::SqlitePool) {
     .execute(pool)
     .await
     .unwrap();
+    sqlx::query(
+        "CREATE TABLE app_budgets (
+            app_id INTEGER PRIMARY KEY,
+            daily_limit_mb INTEGER NOT NULL DEFAULT 0,
+            monthly_limit_mb INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 /// Boot the server on an ephemeral Unix socket path with an empty database;

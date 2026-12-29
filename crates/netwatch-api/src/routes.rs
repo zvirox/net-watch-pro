@@ -159,6 +159,56 @@ pub async fn app_endpoints(
     }
 }
 
+/// `GET /apps/{id}/budget` — A5: read per-app custom budget override.
+pub async fn app_budget_get(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return ApiError::not_found().into_response();
+    };
+    match crate::budgets::get_app_budget(&state.db, id).await {
+        Ok(Some(row)) => Json(row).into_response(),
+        Ok(None) => {
+            Json(json!({ "app_id": id, "override": serde_json::Value::Null })).into_response()
+        }
+        Err(err) => err.into_response(),
+    }
+}
+
+/// `PUT /apps/{id}/budget` — A5: upsert per-app custom budget override.
+pub async fn app_budget_put(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    request: axum::extract::Request,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return ApiError::not_found().into_response();
+    };
+    let (_, body) = request.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 16 * 1024).await else {
+        return ApiError::query_invalid("Request body is too large").into_response();
+    };
+    match crate::budgets::set_app_budget(&state.db, id, &bytes).await {
+        Ok(row) => Json(row).into_response(),
+        Err(err) => err.into_response(),
+    }
+}
+
+/// `DELETE /apps/{id}/budget` — A5: remove per-app override (reverts to uniform default).
+pub async fn app_budget_delete(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return ApiError::not_found().into_response();
+    };
+    match crate::budgets::delete_app_budget(&state.db, id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => err.into_response(),
+    }
+}
+
 /// `GET /connections` — C2 history episodes: keyset pagination, whitelist
 /// filters/sort, raw window + beyond-window aggregate rows (API.md §2.2).
 /// The raw query string is parsed by hand so every error uses the §1.3
@@ -477,6 +527,12 @@ pub fn router(state: Arc<AppState>) -> axum::Router {
         .route(
             "/api/v1/apps/{id}/endpoints",
             axum::routing::get(app_endpoints),
+        )
+        .route(
+            "/api/v1/apps/{id}/budget",
+            axum::routing::get(app_budget_get)
+                .put(app_budget_put)
+                .delete(app_budget_delete),
         )
         .route("/api/v1/apps/{id}", axum::routing::get(app_detail))
         .route(

@@ -377,7 +377,7 @@ Rules: deltas replace by row `id` (keyed, not positional); server pushes at most
 |---|---|---|---|---|
 | System | `/health`, `/status`, `/diagnostics`, `/events` | — | — | — |
 | Connections | `/connections`, `/connections/{id}`, `/connections/live` | — | — | — |
-| Apps | `/apps`, `/apps/{id}`, `/apps/{id}/icon`, `/apps/{id}/usage`, `/apps/{id}/endpoints` | — | — | — |
+| Apps | `/apps`, `/apps/{id}`, `/apps/{id}/icon`, `/apps/{id}/usage`, `/apps/{id}/endpoints`, `/apps/{id}/budget` | — | `PUT /apps/{id}/budget` | `DELETE /apps/{id}/budget` |
 | Usage | `/usage/summary`, `/usage/timeline`, `/usage/interfaces`, `/usage/rate-history` | — | — | — |
 | Exports | `/exports/{id}`, `/exports/{id}/content` | `/exports` | — | — |
 | Interfaces | `/interfaces` | — | `PATCH /interfaces/{id}` | — |
@@ -385,7 +385,7 @@ Rules: deltas replace by row `id` (keyed, not positional); server pushes at most
 | License | `/license` | `/license/activate` | — | `DELETE /license` |
 | Stream | `(ws) /stream` | — | — | — |
 
-**25 REST endpoints + 1 WS upgrade + 5 channels (`live.connections`, `status`, `usage.totals`, `net.rates`, `live.apps`).** No create/update/delete on connections or apps — those are *observed* data written only by the daemon (monitor-only MVP; the firewall phase-in, PRD §12, adds command endpoints without touching these).
+**29 REST endpoints + 1 WS upgrade + 5 channels (`live.connections`, `status`, `usage.totals`, `net.rates`, `live.apps`).** No create/update/delete on connections or apps — those are *observed* data written only by the daemon (monitor-only MVP; the firewall phase-in, PRD §12, adds command endpoints without touching these).
 
 ---
 
@@ -401,8 +401,9 @@ Rules: deltas replace by row `id` (keyed, not positional); server pushes at most
 | F4 | `schema_migrations` (DATABASE.md §2.1) | Intentionally **never exposed** via the API — internal ledger; visible only through Diagnostics' version line. |
 | F5 | `usage/timeline` crossing the raw window | Merges live-aggregated `connections` (< 7 days) with `usage_rollup_*` (> 7 days) into one series — a read-time union, not a schema concept. |
 | F6 | §7 Starship Control bridge tools (6 live daemon-backed tools) | External orchestration surface with no DB grain of its own: thin authenticated proxies over the §2 daemon endpoints (S1/A1/C1/I1/U1), so every value is the daemon's real answer or an honest daemon-unavailable error. |
+| F7 | `GET /usage/rate-history` (U4) | Bounded 60-point 1-minute in-memory buffer (`RateHistory` in `netwatch-common`); explicitly returns `in_memory: true` (lost on restart, `L-OQ1`). |
 
-**Everything else maps directly:** every endpoint's PRD feature and DB table(s) are stated in its group header (§2.1–§2.8, §3).
+**Everything else maps directly:** every endpoint's PRD feature and DB table(s) are stated in its group header (§2.1–§2.8, §3). Complete `PRD.md` §7 user-story coverage (S1–S18 MVP + V2-1–V2-3 deferred) is cross-checked in `PRD.md` §13.1 (`PLAN.md` `D.5`, verified 2026-12-29).
 
 Coverage check (every DATABASE table is served):
 
@@ -417,6 +418,7 @@ Coverage check (every DATABASE table is served):
 | `settings` | T1–T2, S3 |
 | `license` | L1–L3 (entitlement checks in C2, E1–E3, T2) |
 | `daemon_events` | S2–S4 |
+| `app_budgets` | A5 (`GET/PUT/DELETE /apps/{id}/budget`), U1 (`budgets.per_app_*`) |
 | `schema_migrations` | *(none — flag F4)* |
 
 ---

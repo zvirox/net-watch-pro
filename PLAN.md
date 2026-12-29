@@ -102,12 +102,12 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Build: remove retired loopback token-auth and Svelte/glass references across docs.
   - Files: repo `*.md`, `docs/*.md`.
   - Verify: peer-cred Unix socket and locked Linear UI rules reflected consistently.
-- [ ] **D.5 — Traceability matrix cross-check** · Deps: D.4
-  - Build: independently verify every `PRD.md` §7 user story maps to a DB table + API endpoint, and every `PRD.md` §10 risk maps to an automated or host test.
-  - Files: `PRD.md`, `API.md`, `DATABASE.md`, `TESTING.md`.
-  - Verify: complete gap-free matrix checked in and verified.
+- [x] **D.5 — Traceability matrix cross-check** · Deps: D.4
+  - Build: independently verified every `PRD.md` §7 user story against real DB tables and API endpoints (`PRD.md` §13.1, `API.md` §5 Flag F7, `DATABASE.md` §9) and every `PRD.md` §10 risk against real automated/Docker/host tests (`TESTING.md` §9). Follow-up closed code gaps: `S10` custom per-app budgets (`0007_app_budgets.sql` + `GET/PUT/DELETE /apps/{id}/budget`), `R6` WireGuard/TUN double-count deduplication + tests, `R5` tray fallback unit tests, and `tests/docker/run_checks.sh` (no VM tests).
+  - Files: `PRD.md`, `API.md`, `DATABASE.md`, `TESTING.md`, `docs/{api-contract,db-schema}.md`, `crates/netwatch-{core,api,d}/**`, `app/src-tauri/src/{tray,main}.rs`, `tests/docker/run_checks.sh`.
+  - Verify: 18/18 MVP stories mapped (incl. custom per-app overrides; 3 V2 stories deferred); `R1`/`R2`/`R6`/`R7` covered, `R5` fallback unit-tested, `R3`/`R4` seeded+Docker harnesses green (only root live-eBPF `G3`/`G5 #4` and 14-day wall-clock `RC-4` remain).
 
-**Definition of Done — Phase D:** all F-01–F-11 findings merged, stale terms cleaned, and `D.5` story/risk traceability matrix independently verified.
+**Definition of Done — Phase D:** all F-01–F-11 findings merged, stale terms cleaned, and `D.5` story/risk traceability matrix independently verified. *(Complete.)*
 
 ---
 

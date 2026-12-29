@@ -841,17 +841,18 @@ mod tests {
         assert_eq!(connections, 1);
 
         // All migrations recorded in the human ledger (DATABASE.md §2.1):
-        // 0001 init_core, 0002 apps_connections, 0003 rollups, 0004 daemon_events.
+        // 0001 init_core, 0002 apps_connections, 0003 rollups, 0004 daemon_events,
+        // 0007 app_budgets (0005/0006 are settings-only inserts).
         let rows: Vec<(i64, String)> =
             sqlx::query_as("SELECT version, name FROM schema_migrations ORDER BY version")
                 .fetch_all(&pool)
                 .await
                 .unwrap();
         println!("schema_migrations rows: {rows:?}");
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 5);
         assert_eq!(
             rows.last().map(|(_, name)| name.as_str()),
-            Some("daemon_events")
+            Some("app_budgets")
         );
         // Rollup tables + the deferred remote-host index exist (§2.5/§5).
         let rollups: i64 = sqlx::query_scalar(

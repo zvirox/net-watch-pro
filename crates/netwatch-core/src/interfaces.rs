@@ -97,6 +97,30 @@ pub fn interface_kind(name: &str) -> &'static str {
     }
 }
 
+/// True for physical host links (`ethernet`/`wifi`) that carry outer
+/// encrypted packets for tunnels (PRD R6).
+#[must_use]
+pub fn is_physical_kind(kind: &str) -> bool {
+    matches!(kind, "ethernet" | "wifi")
+}
+
+/// True for virtual tunnel interfaces (`tun`/`wg`/`tap`).
+#[must_use]
+pub fn is_tunnel_kind(kind: &str) -> bool {
+    kind == "tun"
+}
+
+/// Whether an interface's bytes should be included in system-wide totals.
+///
+/// Loopback is always excluded. Tunnel (`tun`/`wg`/`tap`) bytes are excluded
+/// whenever at least one active physical (`ethernet`/`wifi`) interface is
+/// present so WireGuard/VPN traffic is not double-counted (PRD R6). Individual
+/// per-interface views keep every non-excluded interface visible.
+#[must_use]
+pub fn should_count_in_total(kind: &str, has_active_physical: bool) -> bool {
+    kind != "loopback" && !(has_active_physical && is_tunnel_kind(kind))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)] // tests, not daemon paths
@@ -176,5 +200,15 @@ mod tests {
         assert_eq!(interface_kind("wlp2s0"), "wifi");
         assert_eq!(interface_kind("wg0"), "tun");
         assert_eq!(interface_kind("virbr0"), "ethernet");
+        assert!(should_count_in_total("wifi", true));
+        assert!(
+            !should_count_in_total("tun", true),
+            "tun must be excluded from totals when a physical link is active (R6)"
+        );
+        assert!(
+            should_count_in_total("tun", false),
+            "tun must still count when no physical link moved bytes"
+        );
+        assert!(!should_count_in_total("loopback", false));
     }
 }

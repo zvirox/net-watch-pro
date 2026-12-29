@@ -8,6 +8,8 @@ use std::collections::HashMap;
 
 use netwatch_common::{InterfaceRate, RateSnapshot};
 
+use crate::interfaces::{interface_kind, is_physical_kind, should_count_in_total};
+
 /// EMA time constant in seconds — about 3 s of smoothing (live plan §4).
 pub const EMA_TAU_S: f64 = 3.0;
 /// Decimal bits per byte (1 Mbps = 1,000,000 bps).
@@ -76,23 +78,39 @@ impl RateMeter {
 
         let mut down_total = 0.0;
         let mut up_total = 0.0;
+        let mut deltas = Vec::with_capacity(readings.len());
         let mut interfaces = Vec::with_capacity(readings.len());
+        let mut has_active_physical = false;
         for (name, rx, tx) in readings {
             let (prev_rx, prev_tx) = self
                 .previous
                 .get(name.as_str())
                 .copied()
                 .unwrap_or((*rx, *tx));
-            let down = bits_per_second(rx.saturating_sub(prev_rx), elapsed_s);
-            let up = bits_per_second(tx.saturating_sub(prev_tx), elapsed_s);
-            down_total += down;
-            up_total += up;
+            let rx_delta = rx.saturating_sub(prev_rx);
+            let tx_delta = tx.saturating_sub(prev_tx);
+            let kind = interface_kind(name);
+            if is_physical_kind(kind) && (rx_delta > 0 || tx_delta > 0) {
+                has_active_physical = true;
+            }
+            let down = bits_per_second(rx_delta, elapsed_s);
+            let up = bits_per_second(tx_delta, elapsed_s);
             interfaces.push(InterfaceRate {
                 name: name.clone(),
                 down_bps: to_bps(down),
                 up_bps: to_bps(up),
             });
+            deltas.push((kind, down, up));
             self.previous.insert(name.clone(), (*rx, *tx));
+        }
+
+        // PRD R6: keep tunnel interfaces visible individually, but omit them
+        // from system totals whenever a physical link moved bytes this tick.
+        for (kind, down, up) in deltas {
+            if should_count_in_total(kind, has_active_physical) {
+                down_total += down;
+                up_total += up;
+            }
         }
 
         if elapsed_s > 0.0 {
@@ -171,5 +189,26 @@ mod tests {
         let first = ema(0.0, 100.0, 1.0, EMA_TAU_S);
         assert!(first > 0.0 && first < 100.0);
         assert!(ema(first, 100.0, 1.0, EMA_TAU_S) <= 100.0);
+    }
+
+    #[test]
+    fn tunnel_is_not_double_counted_when_physical_link_is_active() {
+        let mut meter = RateMeter::default();
+        meter.observe(0.0, &[reading("wlan0", 0, 0), reading("wg0", 0, 0)]);
+        // Same 1 MB traversing wlan0 (encrypted) and wg0 (decrypted).
+        let snap = meter.observe(
+            1.0,
+            &[reading("wlan0", 1_000_000, 0), reading("wg0", 950_000, 0)],
+        );
+        assert_eq!(snap.interfaces.len(), 2, "wg0 must remain visible");
+        assert_eq!(snap.raw_down_bps, 8_000_000, "must not sum wlan0 + wg0");
+    }
+
+    #[test]
+    fn tunnel_only_traffic_still_counts_in_total() {
+        let mut meter = RateMeter::default();
+        meter.observe(0.0, &[reading("wg0", 0, 0)]);
+        let snap = meter.observe(1.0, &[reading("wg0", 125_000, 0)]);
+        assert_eq!(snap.raw_down_bps, 1_000_000);
     }
 }

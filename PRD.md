@@ -317,4 +317,40 @@ The reference app analyzed in REAPM.md proves demand for a polished desktop UI o
 
 ---
 
+## 13. Traceability Cross-Check (`PLAN.md` `D.5`, verified 2026-12-29)
+
+Every §7 user story maps to real tables (`DATABASE.md` §9) and real endpoints (`API.md` §5), and every §10 risk maps to automated/host tests (`TESTING.md` §9).
+
+### 13.1 §7 User Stories → DB Tables + API Endpoints
+
+| # | Tier | User story (summary) | DB table(s) | API endpoint(s) / stream | Status |
+|---|---|---|---|---|---|
+| S1 | MVP | Live network connections in one view | `connections`, `apps` | `GET /connections/live`, `WS live.connections` | Mapped (IPv4 only; `D8`) |
+| S2 | MVP | Label each connection with owning app | `apps` (`app_key`, `identity_kind`, `attribution_confidence`), `connections` | `GET /connections/live`, `GET /connections`, `WS live.apps` | Mapped |
+| S3 | MVP | Today & month/billing-cycle total | `usage_interface_15m`, `usage_rollup_15m`, `settings` (`timezone`, `billing_cycle_day`) | `GET /usage/summary`, `WS usage.totals` | Mapped |
+| S4 | MVP | Per-app usage ranking | `usage_rollup_15m`, `apps` | `GET /apps`, `GET /usage/summary` | Mapped |
+| S5 | MVP | Total from interface counters + Unattributed row | `usage_interface_15m`, `usage_rollup_15m`, `interfaces` | `GET /usage/summary`, `GET /usage/interfaces` | Mapped |
+| S6 | MVP | Dashboard chart over time | `usage_rollup_15m`, `connections` (raw seam) | `GET /usage/timeline`, `GET /usage/rate-history` | Mapped |
+| S7 | MVP | Click any app → detail page | `apps`, `connections`, `usage_rollup_15m`, `usage_endpoint_day` | `GET /apps/{id}`, `/icon`, `/usage`, `/endpoints` | Mapped |
+| S8 | MVP | 90-day searchable history (7 d raw + endpoint-day) | `connections`, `usage_endpoint_day`, `apps` | `GET /connections`, `GET /connections/{id}` | Mapped |
+| S9 | MVP | Monthly total budget + notification near limit | `settings` (`budget_total_*`, `budget_warn_pct`), `usage_interface_15m`, `interfaces` | `GET/PUT /settings/{key}`, `GET /usage/summary` (`budgets`) | Mapped |
+| S10 | MVP | Per-app budgets | `settings` (`budget_per_app_*`), `app_budgets` (`0007`), `usage_rollup_15m`, `apps` | `GET/PUT/DELETE /apps/{id}/budget`, `GET/PUT /settings/{key}`, `GET /usage/summary` (`budgets.per_app_*`) | Mapped (custom overrides + uniform fallback) |
+| S11 | MVP | Clear status when daemon stopped / lacks perms | `daemon_events` | `GET /health`, `/status`, `/diagnostics`, `/events`, `WS status` | Mapped |
+| S12 | MVP | Install once, no per-launch prompt | `settings` (`start_on_boot`) *(UID allowlist is root file, `D1a`)* | `GET /health`, `GET /status` (+ Polkit `enable-monitoring`) | Mapped |
+| S13 | MVP | Local storage with automatic pruning | `settings` (`retention_days`), `connections`, `usage_endpoint_day`, `apps`, `daemon_events` | `GET/PUT /settings/{key}` (+ hourly `pruner.rs`) | Mapped |
+| S14 | MVP | Tray icon showing today's usage | *(none — Flag F1)* | `WS usage.totals`, `GET /usage/summary` (→ `set_tray_tooltip`) | Mapped |
+| S15 | MVP | Dark and light themes | `settings` (`theme_default`) | `GET/PUT /settings/{key}` (+ `localStorage('ui-theme')`) | Mapped |
+| S16 | MVP | Pro multi-filter history search | `license`, `connections`, `usage_endpoint_day` | `GET /connections`, `GET /license` | Mapped |
+| S17 | MVP | Pro CSV/JSON export | `license`, `connections`, `usage_rollup_15m` | `POST /exports`, `GET /exports/{id}`, `/content` *(Flag F3)* | Mapped |
+| S18 | MVP | Quit UI keeps daemon running | *(none — Flag F1)* | *(Tauri `app.exit` only; daemon untouched)* | Mapped |
+| V2-1 | V2 | Resolved hostnames | `connections.remote_host` *(reserved)* | *(deferred: `v1.2` passive DNS, `DS-1`)* | Deferred |
+| V2-2 | V2 | Weekly usage summary | `usage_rollup_15m` | *(deferred: `v1.4` reporting, `TM-3`)* | Deferred |
+| V2-3 | V2 | Pause recording toggle | `settings` *(new key needed)* | *(deferred: post-1.0)* | Deferred |
+
+### 13.2 §10 Risks → Automated / Host Tests
+
+See `TESTING.md` §9 for exact test functions, Docker container verification (`tests/docker/run_checks.sh`, no VM tests), and any remaining wall-clock/root-only host checks (`R3` live-eBPF `G3`/`G5 #4`; `R4` 14-day soak `RC-4`).
+
+---
+
 *End of PRD. No code was written as part of this document; §5 defines contracts only.*

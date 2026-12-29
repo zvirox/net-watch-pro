@@ -151,10 +151,27 @@ async fn period_totals(
     pool: &SqlitePool,
     period: crate::calendar::Period,
 ) -> Result<(i64, i64), ApiError> {
+    // PRD R6: skip excluded interfaces and skip tunnel (`tun`) rows whenever
+    // at least one non-excluded physical (`ethernet`/`wifi`) interface carried
+    // bytes in the same window, preventing WireGuard/VPN double-counting.
     let total: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(rx_bytes + tx_bytes), 0)
-           FROM usage_interface_15m
-          WHERE bucket_start >= ?1 AND bucket_start < ?2",
+        "SELECT COALESCE(SUM(u.rx_bytes + u.tx_bytes), 0)
+           FROM usage_interface_15m u
+           LEFT JOIN interfaces i ON i.id = u.interface_id
+          WHERE u.bucket_start >= ?1 AND u.bucket_start < ?2
+            AND COALESCE(i.is_excluded, 0) = 0
+            AND (
+              COALESCE(i.kind, 'ethernet') != 'tun'
+              OR NOT EXISTS (
+                SELECT 1
+                  FROM usage_interface_15m pu
+                  JOIN interfaces pi ON pi.id = pu.interface_id
+                 WHERE pu.bucket_start >= ?1 AND pu.bucket_start < ?2
+                   AND pi.is_excluded = 0
+                   AND pi.kind IN ('ethernet', 'wifi')
+                   AND (pu.rx_bytes + pu.tx_bytes) > 0
+              )
+            )",
     )
     .bind(period.start)
     .bind(period.end)

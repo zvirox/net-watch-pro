@@ -399,4 +399,21 @@ For each feature F1→F10 (FEATURES.md order):
 
 ---
 
+## 9. `PRD.md` §10 Risk → Test Traceability Matrix (`PLAN.md` `D.5`, verified 2026-12-29)
+
+Every risk maps to real automated tests, host scripts, or an explicitly flagged gap (no fabricated coverage):
+
+| Risk | Automated test(s) (verified in repo) | Docker / host check (no VM tests) | Status |
+|---|---|---|---|
+| **R1** Kernel variance breaks eBPF attach | `netwatchd::ebpf::embedded_object_is_elf_when_present`; `spikes/ebpf-aya/verify_degraded.sh` | Docker container smoke (`tests/docker/run_checks.sh`, `hardening.yml`, `release.yml`); `docs/spike-ebpf-report.md` (kernel 7.3.4); `packaging/tests/test-clean-install.sh` | **Docker-verified** (VM matrix permanently retired, `G6`; containers share host kernel) |
+| **R2** Root daemon attack surface | `netwatch-api::peer::*` (`accept_decision_rejects_foreign_uid_even_as_root`, `writable_allowlist_file_fails_closed`, `missing_file_fails_closed`, `listener_drops_disallowed_peers_and_accepts_allowed_ones`, `peer_stats_records_rejections_and_rate_limits_logs`); `netwatch-api::exports::csv_cells_neutralize_spreadsheet_formulas` | `tests/host/polkit-helper.sh` (5/5 passed); `docs/security-review.md` (`P10.5`) | **Covered** |
+| **R3** Mis-attribution edge cases | `netwatch-core::attribution::*` (`cgroup_first_beats_exe_fallback`, `flatpak_and_snap_get_distinct_identity_kinds`, `same_exe_path_with_new_binary_hash_is_a_new_app`, `unknown_process_is_honest`); `netwatchd::db::persist_app_bytes_creates_cgroup_app_and_accumulates_rollup`; `tests/accuracy/accuracy.py` (`ratio=0.960` passed) | `tests/host/attribution.py` (`G3` root live-eBPF pending); `G5 #4` torrent/UDP (pending) | Seeded CI/Docker verified; root live-eBPF run pending |
+| **R4** SQLite data growth | `tests/integration/soak.py` (1-yr profile, `0.113 GiB < 1.5 GiB` passed); `tests/integration/perf_budget.py` (`cpu_p95=0.00%`, `rss_p95=24088 KiB` passed); `netwatchd::db::compaction_preserves_totals_and_caps_endpoints`, `prune_expired_is_tier_aware_and_preserves_rollups`, `daemon_events_are_bounded`; `restart_persistence.rs` | 14-day wall-clock host soak (`RC-4` pending) | Accelerated soak verified; 14-day wall-clock pending |
+| **R5** Wayland/X11 tray quirks | `net-watch-pro::tray::tests::menu_ids_map_strictly_and_quit_is_ui_only`, `tray_constants_and_degraded_error_match_contract` (graceful `missing_tray_error()` fallback in `app/src-tauri/src/main.rs`) | Manual Linux DE tray check (§7); `xvfb-run` available on host | **Unit-tested fallback** (visual DE check manual) |
+| **R6** VPN/overlay tunnel double-count | `netwatch-core::interfaces::should_count_in_total`; `netwatch-core::rates::tunnel_is_not_double_counted_when_physical_link_is_active`, `tunnel_only_traffic_still_counts_in_total`; `netwatchd::usage::totals_deduplicate_tunnel_when_physical_link_is_active`; `netwatch-api::budgets::metered_total_deduplicates_tunnel_when_physical_link_is_active`; `netwatch-api::usage::period_totals` SQL dedup | Manual VPN toggle check (§7) | **Covered** (tunnel dedup implemented & tested) |
+| **R7** Freemium offline enforcement | `netwatch-core::license::*` (`valid_key_verifies_offline`, `tampered_and_wrong_key_fail`, `expired_and_malformed_keys_are_distinct`, `embedded_public_key_is_parseable`); `netwatch-api::license::*` (`activate_stores_only_fingerprint_and_unlocks_pro`, `expired_pro_key_reads_as_free_after_expiry`, `perpetual_pro_key_never_expires`); `free_retention_ceiling_is_enforced`; `any_advanced_filter_requires_pro`; `custom_app_budget_overrides_uniform_setting_and_reverts_on_delete` | Dev-key override test (`DEV-1`, `CHANGELOG.md` `v0.9.1-beta.2`) | **Covered** (free through `v1.0`, `D14`) |
+| **R8** Users expect firewall | *(product positioning — not code-testable)* | `README.md` FAQ; `PRD.md` §12 / `PLAN.md` Phase 23 | N/A (positioning) |
+
+---
+
 *End of TESTING.md. Tests are part of the feature's Definition of Done, not a follow-up.*
