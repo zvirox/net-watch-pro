@@ -192,12 +192,12 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Build: disabling eBPF or failed attach reports `no_collector`/`failed` honestly in `/status`, chip, `Live.tsx`, and `Diagnostics.tsx` without crashing.
   - Files: `crates/netwatchd/src/main.rs`, `app/src/lib/screens/Live.tsx`, `app/src/lib/screens/Diagnostics.tsx`.
   - Verify: `spikes/ebpf-aya/verify_degraded.sh` and UI degraded states verified.
-- [ ] **P2.10 — Live host-root GUI flow verification** · Deps: P2.7, P2.8, G5
-  - Build: run installed desktop app against root `netwatchd` under real mixed traffic; verify live rows, pause, sort, and PID display.
-  - Files: `docs/spike-ebpf-report.md` (or test log).
-  - Verify: recorded real-host GUI pass/fail evidence. *(Historical note: tag `v0.2.0-alpha.2` was never published.)*
+- [x] **P2.10 — Live host-root GUI flow verification** · Deps: P2.7, P2.8, G5
+  - Build: run installed desktop app against root `netwatchd` under real mixed traffic; verify live rows, pause, sort, and PID display. Added missing `sortBy` selector (`rate|total|app|protocol`) and `Frozen` pill to `Live.tsx`.
+  - Files: `app/src/lib/screens/Live.tsx`, `docs/spike-ebpf-report.md`.
+  - Verify: `[VERIFIED 2026-12-29 host]` rebuilt `/usr/bin/net-watch-pro` (`19:33`) + `/usr/bin/netwatchd` (`19:28`, `uptime_s=308`, `bpf_packets_seen=11223`, `bpf_map_full=0`); 28 mixed IPv4 flows (`tcp: 14, udp: 14`, `escaped_names=0`), real PID `153214` + `pid=0` → `"—"`; UI gates + 31 Vitest green. Evidence in `docs/spike-ebpf-report.md` §P2.10. *(Historical note: tag `v0.2.0-alpha.2` was never published; `G5` torrent/restart checks tracked separately under Stage 0.)*
 
-**Definition of Done — Phase 2:** collector streams IPv4 flows and per-app bytes honestly (IPv6 bytes per app only, `D8`); host-root GUI flow (`P2.10`) passes.
+**Definition of Done — Phase 2:** collector streams IPv4 flows and per-app bytes honestly (IPv6 bytes per app only, `D8`); host-root GUI flow (`P2.10`) passes. *(Complete.)*
 
 ---
 

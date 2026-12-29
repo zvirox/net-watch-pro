@@ -20,6 +20,7 @@ export const Live: React.FC = () => {
 
     const [search, setSearch] = useState('');
     const [protocol, setProtocol] = useState<'all' | 'tcp' | 'udp' | 'icmp' | 'other'>('all');
+    const [sortBy, setSortBy] = useState<'rate' | 'total' | 'app' | 'protocol'>('rate');
     const [liveWindow, setLiveWindow] = useState('1W');
     const [paused, setPaused] = useState(false);
     const [frozenRows, setFrozenRows] = useState<LiveConnectionRow[]>([]);
@@ -28,7 +29,7 @@ export const Live: React.FC = () => {
 
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
-        return activeRows.filter((row) => {
+        const matches = activeRows.filter((row) => {
             if (protocol !== 'all' && row.protocol.toLowerCase() !== protocol) return false;
             if (!q) return true;
             return (
@@ -38,7 +39,19 @@ export const Live: React.FC = () => {
                 (row.remote_host?.toLowerCase().includes(q) ?? false)
             );
         });
-    }, [activeRows, search, protocol]);
+        return [...matches].sort((a, b) => {
+            if (sortBy === 'total') {
+                return b.bytes_down + b.bytes_up - (a.bytes_down + a.bytes_up);
+            }
+            if (sortBy === 'app') {
+                return a.app.name.localeCompare(b.app.name);
+            }
+            if (sortBy === 'protocol') {
+                return a.protocol.localeCompare(b.protocol);
+            }
+            return b.rate_down_bps + b.rate_up_bps - (a.rate_down_bps + a.rate_up_bps);
+        });
+    }, [activeRows, search, protocol, sortBy]);
 
     const togglePause = () => {
         if (paused) {
@@ -218,26 +231,41 @@ export const Live: React.FC = () => {
                         <option value="icmp">ICMP</option>
                         <option value="other">Other</option>
                     </select>
+
+                    <select
+                        aria-label="Sort active connections"
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                        className="h-8 px-2.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--primary-text)]"
+                    >
+                        <option value="rate">Sort: Rate</option>
+                        <option value="total">Sort: Transferred</option>
+                        <option value="app">Sort: App</option>
+                        <option value="protocol">Sort: Protocol</option>
+                    </select>
                 </div>
 
-                <LinearButton
-                    variant={paused ? 'primary' : 'secondary'}
-                    size="sm"
-                    onClick={togglePause}
-                    aria-pressed={paused}
-                >
-                    {paused ? (
-                        <>
-                            <Play className="size-3.5" aria-hidden="true" />
-                            <span>Resume</span>
-                        </>
-                    ) : (
-                        <>
-                            <Pause className="size-3.5" aria-hidden="true" />
-                            <span>Pause</span>
-                        </>
-                    )}
-                </LinearButton>
+                <div className="flex items-center gap-2">
+                    {paused && <StatusPill label="Frozen" status="warning" />}
+                    <LinearButton
+                        variant={paused ? 'primary' : 'secondary'}
+                        size="sm"
+                        onClick={togglePause}
+                        aria-pressed={paused}
+                    >
+                        {paused ? (
+                            <>
+                                <Play className="size-3.5" aria-hidden="true" />
+                                <span>Resume</span>
+                            </>
+                        ) : (
+                            <>
+                                <Pause className="size-3.5" aria-hidden="true" />
+                                <span>Pause</span>
+                            </>
+                        )}
+                    </LinearButton>
+                </div>
             </div>
 
             {/* Connections Table */}

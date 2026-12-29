@@ -772,3 +772,16 @@ To complete the spike measurements, run on a system where:
 - `spikes/ebpf-accounting/src/main.rs` — new (eBPF spike source)
 - `spikes/ebpf-accounting/README.md` — new (spike documentation)
 - `spikes/ebpf-accounting/Cargo.lock` — new (dependency lockfile)
+
+---
+
+## P2.10 Live Host Verification Log (2026-12-29)
+
+- **Environment:** Arch/CachyOS, kernel `7.4.0-6-cachyos`, BTF present, Wayland session (`WAYLAND_DISPLAY=wayland-1`).
+- **Daemon:** `/usr/bin/netwatchd` (rebuilt Dec 29 19:28, `netwatchd.service` active; stale `/usr/local/bin/netwatchd` removed).
+- **`GET /api/v1/status`:** `ebpf=attached`, `recording=true`, `bpf_map_full=0`, `bpf_packets_seen=6751`, `bpf_loopback_skipped=3895`, `ring_buffer_dropped=0`.
+- **`GET /api/v1/connections/live`:** 28 mixed IPv4 flows (`tcp: 14, udp: 14`), `nonzero_remote_port=28` (earlier check 15/15), `escaped_names=0` (`OpenCode`, `antigravity-app`, `org.chromium.Chromium`, `systemd-resolved.service`, `Unattributed / system`).
+- **PID display:** 5 rows with real resolved cgroup scope PID (`153214` for `antigravity-app`), 23 rows with `pid=0` (rendered as `"—"` in `Live.tsx`, never `"0"`).
+- **WebSocket streams (`/api/v1/stream`):** `status`, `net.rates`, `live.apps` (`escaped=0`), and `live.connections` (array `snapshot`) all streaming live.
+- **Pause & Sort (`Live.tsx`):** `Pause`/`Resume` freezes `frozenRows` with `StatusPill label="Frozen"`; missing sort control caught and added (`sortBy`: `rate` | `total` | `app` | `protocol`, reusing existing Linear `<select>` styling). UI gates (`contrast.py`, `check:linear`, `typecheck`, `lint`, `vitest` 31/31, `vite build`) all passed.
+- **Reinstall verified:** `/usr/bin/net-watch-pro` reinstalled (`Dec 29 19:33`, 15,951,240 B) against active `/usr/bin/netwatchd` (`uptime_s=308`, `bpf_packets_seen=11223`, `bpf_loopback_skipped=7048`, `bpf_map_full=0`, `ring_buffer_dropped=0`). `G5 #4/#6` remain separate Stage 0 gates.
