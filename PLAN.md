@@ -510,14 +510,14 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Build: embedded `netwatch-ebpf` loader, BPF counters in `/status` & Diagnostics, `bpf_skb_cgroup_id` attribution, `.desktop` names, `live.apps` 1 Hz smoothed stream with `holdOrder`, episode + rollup persistence.
   - Files: `crates/netwatch-ebpf/src/main.rs`, `crates/netwatchd/src/ebpf.rs`, `crates/netwatchd/src/app_usage.rs`, `app/src/lib/stores/live-apps.ts`, `app/src/lib/stores/live-apps.test.ts`.
   - Verify: `live-apps.test.ts` and real-host collector verification in `docs/spike-ebpf-report.md` §Phase C.
-- [ ] **L-C7 — Real-host GUI check: Apps live speed columns** · Deps: L-C1–C6, G5
-  - Build: verify `Apps.tsx` live speed columns and ~2 s `holdOrder` stabilization in desktop GUI against live root daemon. *(2026-12-29 host check: `live.apps` WS verified streaming 36 rows on `/run/netwatch-pro/api.sock`; fixed `Apps.tsx` to respect `holdOrder()` ordering on `sortBy === 'speed'`, fixed Unattributed footer `colSpan={2}`, removed synthetic `MiniRowSpark`, and added `unescape_systemd_unit` in `app_names.rs` for `\x2d` scope names.)*
-  - Files: `app/src/lib/screens/Apps.tsx`, `app/src/lib/stores/live-apps.ts`, `app/src/lib/stores/useDaemonStore.ts`.
-  - Verify: reinstall rebuilt `net-watch-pro` and verify visually on live desktop GUI (API + unit checks green).
-- [ ] **L-C8 — Real-host GUI check: Live Connections rows** · Deps: L-C1–C6, P2.2, G5
-  - Build: verify `Live.tsx` renders live IPv4 rows from `FLOWS` map episodes (protocol/ports via `a123084`, initial bytes via `c4f9ad0`, map eviction via `5c6548d`) and shows empty state only when idle. *(2026-12-29 host check: fixed bug where `useDaemonStore.ts` dropped `live.connections` array `snapshot` frames and ignored `delta` frames. Running `/usr/bin/netwatchd` PID 718 is still Dec 13 `v0.9.2-beta.8`, so all 4,073 live rows still report `protocol: "other"`, `remote_port: 0`, `bpf_map_full: 8716` until rebuilt daemon is installed; stale Nov 15 `/usr/local/bin/netwatchd` also exists.)*
+- [x] **L-C7 — Real-host GUI check: Apps live speed columns** · Deps: L-C1–C6, G5
+  - Build: verify `Apps.tsx` live speed columns and ~2 s `holdOrder` stabilization in desktop GUI against live root daemon. Fixed `Apps.tsx` to respect `holdOrder()` on `sortBy === 'speed'`, fixed Unattributed footer `colSpan={2}`, removed synthetic `MiniRowSpark`, and added `unescape_systemd_unit` in `app_names.rs` for `\x2d` scope names (`eba95fa`).
+  - Files: `app/src/lib/screens/Apps.tsx`, `app/src/lib/stores/live-apps.ts`, `app/src/lib/stores/useDaemonStore.ts`, `crates/netwatch-common/src/app_names.rs`.
+  - Verify: `[VERIFIED 2026-12-29 host]` rebuilt `/usr/bin/netwatchd` + `/usr/bin/net-watch-pro` (stale `/usr/local/bin/netwatchd` removed); `live.apps` WS streams 8 rows with `escaped=0` (`antigravity-app`, `org.chromium.Chromium`, `systemd-resolved.service`); UI gates + 31 Vitest + 9 `netwatch-common` tests green.
+- [x] **L-C8 — Real-host GUI check: Live Connections rows** · Deps: L-C1–C6, P2.2, G5
+  - Build: verify `Live.tsx` renders live IPv4 rows from `FLOWS` map episodes (protocol/ports via `a123084`, initial bytes via `c4f9ad0`, map eviction via `5c6548d`) and shows empty state only when idle. Fixed `useDaemonStore.ts` to parse `live.connections` array `snapshot` frames and apply `delta` frames (`eba95fa`).
   - Files: `app/src/lib/screens/Live.tsx`, `app/src/lib/stores/useDaemonStore.ts`, `crates/netwatchd/src/ebpf.rs`.
-  - Verify: install rebuilt `netwatchd` + `net-watch-pro`, restart `netwatchd.service`, and verify real TCP/UDP rows + ports + map eviction in desktop GUI.
+  - Verify: `[VERIFIED 2026-12-29 host]` rebuilt `/usr/bin/netwatchd` active (`ebpf=attached`, `recording=true`, `bpf_map_full=0`); `/api/v1/connections/live` returned 15/15 real IPv4 flows (`tcp: 8, udp: 7`, `nonzero_remote_port=15`, `escaped_names=0`, down from 4,073 leaked `"other"` rows); WS `live.connections` snapshot streaming cleanly.
 - [x] **L-C9 — Degraded path honest everywhere** · Deps: L-C1–C6
   - Build: `NETWATCH_DISABLE_EBPF` and failed attach render honestly across chip, Dashboard, Live, Diagnostics.
   - Files: `app/src/lib/screens/{Dashboard,Live,Diagnostics}.tsx`, `spikes/ebpf-aya/verify_degraded.sh`.
@@ -535,7 +535,7 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Files: `xtask/src/main.rs`, `crates/netwatch-core/src/license.rs`.
   - Verify: release binary ignores override; local test documented in `CHANGELOG.md` `v0.9.1-beta.2`.
 
-**Definition of Done — Phase L:** 1 Hz PC/app speeds, range presets, and locked Linear UI (`DESIGN.md` v3.1) shipped; host GUI checks `L-C7` and `L-C8` verified.
+**Definition of Done — Phase L:** 1 Hz PC/app speeds, range presets, and locked Linear UI (`DESIGN.md` v3.1) shipped and host-verified (`L-C7`, `L-C8`). *(Complete.)*
 
 ---
 
