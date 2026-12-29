@@ -785,3 +785,49 @@ To complete the spike measurements, run on a system where:
 - **WebSocket streams (`/api/v1/stream`):** `status`, `net.rates`, `live.apps` (`escaped=0`), and `live.connections` (array `snapshot`) all streaming live.
 - **Pause & Sort (`Live.tsx`):** `Pause`/`Resume` freezes `frozenRows` with `StatusPill label="Frozen"`; missing sort control caught and added (`sortBy`: `rate` | `total` | `app` | `protocol`, reusing existing Linear `<select>` styling). UI gates (`contrast.py`, `check:linear`, `typecheck`, `lint`, `vitest` 31/31, `vite build`) all passed.
 - **Reinstall verified:** `/usr/bin/net-watch-pro` reinstalled (`Dec 29 19:33`, 15,951,240 B) against active `/usr/bin/netwatchd` (`uptime_s=308`, `bpf_packets_seen=11223`, `bpf_loopback_skipped=7048`, `bpf_map_full=0`, `ring_buffer_dropped=0`). `G5 #4/#6` remain separate Stage 0 gates.
+
+---
+
+## Stage 0 Host Checks — G3 / G4 / G5 (2026-12-29)
+
+### G3 — `tests/host/attribution.py` (live sample on `wlan0`, `ebpf=attached`)
+
+**Initial 60 s run (pre-fix sliding `range=1h` harness, PID `183727`):**
+```
+Interface:        wlan0
+Kernel bytes:     2,106,979
+Attributed bytes: 3,660,443  (173.7% of NIC)
+Unattributed:     -726,937   (-34.5% of NIC)
+Daemon CPU:       0.35% over 60.0s
+Daemon RSS:       191,500 KiB
+Collector:        ebpf=attached, packets_seen=13,758
+```
+
+**Fixed 15.3 s run (`live.apps` 1 Hz sampling, subscribe snapshot skipped, exact `dt` integration — still against pre-fix PID `183727`):**
+```
+Interface:        wlan0
+Frames sampled:   16 over 15.3s
+Kernel bytes:     371,218
+Attributed bytes: 348,712  (50.5% of stream, 93.9% of NIC)
+Unattributed:     342,195  (49.5% of stream)
+Daemon CPU:       0.33% over 15.3s
+Daemon RSS:       191,140 -> 191,140 KiB
+Collector:        ebpf=attached, packets_seen=24,092, map_full=0
+```
+
+**Findings surfaced by G3 (real issues — not hidden):**
+- **CPU budget PASS:** `0.33%–0.35%` (≤ `3.0%`).
+- **RSS root cause found & fixed in code (pending host rebuild/restart):** `/proc/<pid>/status` showed `VmHWM: 376,628 kB`, `VmRSS: 191,316 kB`, `RssAnon: 181,332 kB`, while steady-state RSS stayed flat (`191,140 -> 191,140 KiB`). Cause: `compact_old_connections()` in `crates/netwatchd/src/db.rs` fetched **all** expired rows unbounded into memory at boot (stranding ~181 MiB in glibc arenas), and read-only pollers (`usage`, `rates`, `service`) in `crates/netwatchd/src/main.rs` shared `writer_pool` instead of the 4-connection read pool `pool`. Fixed via `COMPACT_BATCH = 5_000`, `DELETE_ID_CHUNK = 500`, `BTreeMap` endpoint dedup, and `pool.clone()` (21/21 `netwatchd` tests pass; rebuild/reinstall pending to confirm lower boot `VmHWM`/`VmRSS`).
+- **Snapshot ratios (`/usage/summary`):** `today` = `3,409,573,408 / 3,606,500,415` (**94.5%** attributed); `range=1h` = `91,513,067 / 99,877,969` (**91.6%** attributed).
+- **Stream phase skew on bursty short windows:** on the 15.3 s idle sample, `Attributed` (`348,712`) tracked `wlan0` at **93.9%**, while `Attributed + Unattributed` (`690,907`) exceeded `nic_delta` (`371,218`). Cause: `rates.rs` and `ebpf.rs` run separate 1 Hz timers, so bursty traffic can count in `rate.raw_*` on one tick and `ebpf` on the next while `stream.rs` clamps negatives with `saturating_sub`.
+- **Historical DB overcount:** `month.attributed` reads `3,465,365,929,692` (~3.46 TB) vs `month.total` `228,901,011,886` (~228 GB), driven by duplicate pre-fix `OpenCode` / `org.chromium.Chromium` rows from earlier binaries.
+
+### G4 — `tests/host/gso-spike.py` (awaiting root run against reachable server)
+
+- `ethtool` (`/usr/bin/ethtool`) and `iperf3` (`3.22.2-1.1`) are both installed; requires root (`ethtool -K wlan0 gso off`) and a real `NETWATCH_IPERF_PEER` host/IP (the initial command failed with bash redirection on the literal `<iperf3-server-ip>` placeholder).
+
+### G5 — Acceptance tests `#4`, `#6`, `#9`
+
+- **`#9` (zero outbound with collector):** **PASS** (`ss -tunp`: no `AF_INET`/`AF_INET6` sockets for `netwatchd`/`net-watch-pro`).
+- **`#4` (Motrix torrent/UDP):** **NOT RUN** (`/usr/bin/motrix` present; requires interactive torrent download).
+- **`#6` (daemon restart ≤5 s UI recovery):** **NOT RUN** (requires `sudo systemctl restart netwatchd.service` with desktop GUI open).

@@ -381,6 +381,7 @@ pub struct CompactionReport {
 
 #[derive(Debug, sqlx::FromRow)]
 struct RawConnection {
+    id: i64,
     app_id: i64,
     interface_name: Option<String>,
     remote_ip: String,
@@ -495,9 +496,15 @@ impl EndpointAggregate {
     }
 }
 
-/// Compact every raw episode older than `raw_window_days` in one transaction
-/// (P4.1, DATABASE.md §2.5): aggregate into 15-minute buckets and capped
-/// endpoint-day rows, then delete the raw rows. Never partially persists.
+/// Bounded rows per compaction transaction so boot compaction never loads
+/// the entire expired backlog into heap memory (G3 RSS fix).
+const COMPACT_BATCH: i64 = 5_000;
+/// Safe chunk size for SQLite `IN (?, ...)` deletes (<999 bind limit).
+const DELETE_ID_CHUNK: usize = 500;
+
+/// Compact every raw episode older than `raw_window_days` in bounded
+/// transactions (P4.1, DATABASE.md §2.5): aggregate into 15-minute buckets and
+/// capped endpoint-day rows, then delete only the exact compacted rows.
 ///
 /// # Errors
 ///
@@ -508,27 +515,47 @@ pub async fn compact_old_connections(
     endpoint_cap: usize,
 ) -> Result<CompactionReport, DbError> {
     let cutoff = raw_window_cutoff(pool, now).await?;
-    let mut tx = pool.begin().await?;
-    let rows = fetch_expired_rows(&mut tx, cutoff).await?;
-    if rows.is_empty() {
-        return Ok(CompactionReport::default());
+    let mut total = CompactionReport::default();
+
+    loop {
+        let mut tx = pool.begin().await?;
+        let rows = fetch_expired_rows(&mut tx, cutoff, COMPACT_BATCH).await?;
+        if rows.is_empty() {
+            break;
+        }
+
+        let rollups = build_rollups(&rows);
+        let endpoints = build_endpoint_rows(&rows, endpoint_cap);
+        upsert_rollups(&mut tx, &rollups).await?;
+        upsert_endpoints(&mut tx, &endpoints).await?;
+        delete_compacted_ids(&mut tx, &rows).await?;
+        tx.commit().await?;
+
+        total.compacted_connections += rows.len();
+        total.rollup_rows += rollups.len();
+        total.endpoint_rows += endpoints.len();
+        if rows.len() < usize::try_from(COMPACT_BATCH).unwrap_or(usize::MAX) {
+            break;
+        }
     }
 
-    let rollups = build_rollups(&rows);
-    let endpoints = build_endpoint_rows(&rows, endpoint_cap);
-    upsert_rollups(&mut tx, &rollups).await?;
-    upsert_endpoints(&mut tx, &endpoints).await?;
-    sqlx::query("DELETE FROM connections WHERE last_seen_at < ?1")
-        .bind(cutoff)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
+    Ok(total)
+}
 
-    Ok(CompactionReport {
-        compacted_connections: rows.len(),
-        rollup_rows: rollups.len(),
-        endpoint_rows: endpoints.len(),
-    })
+async fn delete_compacted_ids(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    rows: &[RawConnection],
+) -> Result<(), DbError> {
+    for chunk in rows.chunks(DELETE_ID_CHUNK) {
+        let mut builder = sqlx::QueryBuilder::new("DELETE FROM connections WHERE id IN (");
+        let mut sep = builder.separated(", ");
+        for row in chunk {
+            sep.push_bind(row.id);
+        }
+        builder.push(")");
+        builder.build().execute(&mut **tx).await?;
+    }
+    Ok(())
 }
 
 /// Read one settings row by key (DATABASE.md §2.6).
@@ -558,18 +585,21 @@ async fn raw_window_cutoff(pool: &SqlitePool, now: i64) -> Result<i64, DbError> 
 async fn fetch_expired_rows(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     cutoff: i64,
+    limit: i64,
 ) -> Result<Vec<RawConnection>, DbError> {
     let rows = sqlx::query_as(
-        "SELECT c.app_id AS app_id,
+        "SELECT c.id AS id, c.app_id AS app_id,
                 CASE WHEN i.is_excluded = 0 THEN i.name END AS interface_name,
                 c.remote_ip AS remote_ip, c.remote_port AS remote_port,
                 c.protocol AS protocol, c.bytes_up AS bytes_up,
                 c.bytes_down AS bytes_down, c.first_seen_at AS first_seen_at,
                 c.last_seen_at AS last_seen_at
            FROM connections c LEFT JOIN interfaces i ON i.id = c.interface_id
-          WHERE c.last_seen_at < ?1 ORDER BY c.id",
+          WHERE c.last_seen_at < ?1 ORDER BY c.id
+          LIMIT ?2",
     )
     .bind(cutoff)
+    .bind(limit)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows)
@@ -591,18 +621,20 @@ fn build_rollups(rows: &[RawConnection]) -> BTreeMap<(i64, i64), Rollup> {
 }
 
 fn build_endpoint_rows(rows: &[RawConnection], cap: usize) -> Vec<EndpointAggregate> {
-    let mut by_day: BTreeMap<(i64, i64), Vec<(EndpointKey, EndpointAggregate)>> = BTreeMap::new();
+    let mut by_day: BTreeMap<(i64, i64), BTreeMap<EndpointKey, EndpointAggregate>> =
+        BTreeMap::new();
     for row in rows {
         let aggregate = EndpointAggregate::new(row);
         let day = (aggregate.key.app_id, aggregate.key.bucket_start);
-        by_day
-            .entry(day)
-            .or_default()
-            .push((aggregate.key.clone(), aggregate));
+        let day_map = by_day.entry(day).or_default();
+        day_map
+            .entry(aggregate.key.clone())
+            .and_modify(|existing| existing.merge(&aggregate))
+            .or_insert(aggregate);
     }
     let mut result = Vec::new();
     for endpoints in by_day.into_values() {
-        result.extend(fold_endpoints(endpoints, cap));
+        result.extend(fold_endpoints(endpoints.into_iter().collect(), cap));
     }
     result
 }

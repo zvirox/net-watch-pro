@@ -574,15 +574,15 @@ Legend: `[x]` done (verified in code/repo) · `[ ]` open (pending or unverified 
   - Files: `CHECKLIST.md`, `docs/spike-ebpf-report.md`.
   - Verify: verified items matched to spike sections.
 - [ ] **G3 — Live-eBPF host attribution, CPU & RSS run** · Deps: P10.1, P10.2
-  - Build: execute `tests/host/attribution.py` as root with live eBPF attached on physical hardware (not seeded mock data).
-  - Files: `tests/host/attribution.py` (prepared), `docs/spike-ebpf-report.md`.
-  - Verify: prints attributed % vs unattributed %, CPU %, and RSS with collector running.
+  - Build: execute `tests/host/attribution.py` with live eBPF attached on physical hardware (not seeded mock data). *(2026-12-29: fixed `attribution.py` to sample 1 Hz `live.apps` with exact `dt` integration — 15.3 s live run gave CPU `0.33%`, `93.9%` of NIC attributed, flat RSS `191,140 -> 191,140 KiB`, `map_full=0`; `today` `94.5%`, `1h` `91.6%`. Fixed boot compaction heap spike `VmHWM 376 MiB` → `COMPACT_BATCH=5_000` in `db.rs` and moved read pollers off `writer_pool` in `main.rs`. Left open pending rebuild/reinstall of `netwatchd` to verify lower host `VmHWM`/`VmRSS` + sustained 60 s run.)*
+  - Files: `tests/host/attribution.py`, `crates/netwatchd/src/db.rs`, `crates/netwatchd/src/main.rs`, `docs/spike-ebpf-report.md`.
+  - Verify: measured numbers recorded in `docs/spike-ebpf-report.md` §Stage 0 Host Checks.
 - [ ] **G4 — Upload GSO undercount spike (`D9`)** · Deps: S.5
-  - Build: run `tests/host/gso-spike.py` as root (60 s iperf3 upload, GSO on vs off) to investigate ~42 B/pkt NIC vs `cgroup_skb` egress gap.
-  - Files: `tests/host/gso-spike.py` (prepared), `docs/decisions.md` (`D9`).
+  - Build: run `tests/host/gso-spike.py` as root (60 s iperf3 upload, GSO on vs off) to investigate ~42 B/pkt NIC vs `cgroup_skb` egress gap. *(2026-12-29: `iperf3 3.22.2-1.1` and `ethtool` installed; pending root run with a real `NETWATCH_IPERF_PEER` host/IP.)*
+  - Files: `tests/host/gso-spike.py`, `PLAN.md` (`D9`).
   - Verify: tx attributed within 5% of NIC or UI disclosure + revised sum-check gate agreed by owner.
 - [ ] **G5 — Remaining host acceptance tests (`#4`, `#6`)** · Deps: L-C1–C6
-  - Build: run live-throughput acceptance tests `#4` (Motrix torrent/UDP) and `#6` (daemon restart ≤5 s UI recovery) on physical Linux hardware. Test `#9` (zero outbound with collector) already passed via `ss`.
+  - Build: run live-throughput acceptance tests `#4` (Motrix torrent/UDP) and `#6` (daemon restart ≤5 s UI recovery) on physical Linux hardware. Test `#9` (zero outbound with collector) **PASS** (`ss -tunp`, 2026-12-29).
   - Files: `PLAN.md` (this slice), `docs/spike-ebpf-report.md`.
   - Verify: both `#4` and `#6` recorded as PASS/FAIL with measured numbers.
 - [x] **G6 — Retire VM release-package matrix** · Deps: none

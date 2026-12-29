@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Stage 0 G3 — host attribution harness (owner-run, requires root + live eBPF).
+"""Stage 0 G3 — host attribution harness (real live eBPF on physical hardware).
 
-Complements tests/accuracy/accuracy.py, which runs a debug daemon with the
-collector disabled against seeded data. This script measures a *real* daemon
-with the eBPF collector attached and compares per-app accounting with the
-kernel's interface counters while traffic flows.
+Measures a running `netwatchd` with the eBPF collector attached by sampling
+1 Hz `live.apps` frames (which carry per-app bytes/s plus the exact same-tick
+`unattributed` remainder to the PC total) over the same window as NIC sysfs
+counters, avoiding the sliding-window / 60 s checkpoint skew of polling
+`/usage/summary?range=1h`.
 
-It prints attributed and unattributed percentages alongside daemon CPU and RSS.
-It does not assert an accuracy threshold: the seeded 95% gate is accuracy.py,
-and the host upload gap is tracked separately as G4/D9. A successful run means
-the numbers were collected and the collector was actually attached.
+Also prints daemon CPU %, RSS (KiB), and collector health stats.
 
-Run (root, on the CachyOS host, with traffic generated during the sample):
+Run (with traffic flowing during the sample):
     python3 tests/host/attribution.py
     NETWATCH_IFACE=wlan0 NETWATCH_SAMPLE_SECONDS=60 python3 tests/host/attribution.py
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import socket
+import struct
 import sys
 import time
 from pathlib import Path
@@ -71,15 +71,6 @@ def nic_bytes(iface: str) -> tuple[int, int]:
     )
 
 
-def totals() -> dict[str, int]:
-    payload = http_get("/api/v1/usage/summary?range=1h")
-    try:
-        block = payload["range"]["totals"]
-        return {key: int(block[key]) for key in ("total", "attributed", "unattributed")}
-    except (KeyError, TypeError, ValueError) as err:
-        fail(f"unexpected /usage/summary shape: {err}")
-
-
 def daemon_pid() -> int:
     for proc in Path("/proc").glob("[0-9]*/comm"):
         try:
@@ -105,6 +96,49 @@ def percent(part: int, whole: int) -> float:
     return 100.0 * part / whole if whole else 0.0
 
 
+def ws_connect(path: str) -> tuple[socket.socket, bytes]:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(5.0)
+    sock.connect(SOCKET)
+    key = base64.b64encode(os.urandom(16)).decode()
+    req = (
+        f"GET {path} HTTP/1.1\r\n"
+        "Host: localhost\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+    )
+    sock.sendall(req.encode())
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        chunk = sock.recv(4096)
+        if not chunk:
+            fail("websocket handshake closed early")
+        buf += chunk
+    head, rest = buf.split(b"\r\n\r\n", 1)
+    if b"101 " not in head.split(b"\r\n", 1)[0]:
+        fail(f"websocket upgrade rejected: {head.splitlines()[0]!r}")
+    return sock, rest
+
+
+def ws_send(sock: socket.socket, obj: dict) -> None:
+    data = json.dumps(obj).encode()
+    mask = os.urandom(4)
+    n = len(data)
+    hdr = bytearray([0x81])
+    if n < 126:
+        hdr.append(0x80 | n)
+    elif n < 65536:
+        hdr.append(0x80 | 126)
+        hdr += struct.pack("!H", n)
+    else:
+        hdr.append(0x80 | 127)
+        hdr += struct.pack("!Q", n)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+    sock.sendall(bytes(hdr) + mask + masked)
+
+
 def main() -> int:
     iface = IFACE or default_interface()
     status = http_get("/api/v1/status")
@@ -115,37 +149,114 @@ def main() -> int:
         fail("bpf_packets_seen is 0; no packets reached the collector")
 
     pid = daemon_pid()
-    nic_before = nic_bytes(iface)
-    sum_before = totals()
-    cpu_before, _ = cpu_and_rss(pid)
-    wall_before = time.monotonic()
+    sock, buf = ws_connect("/api/v1/stream")
+    ws_send(sock, {"op": "subscribe", "channel": "live.apps"})
 
-    print(f"Sampling {iface} for {SECONDS}s — generate traffic now", flush=True)
-    time.sleep(SECONDS)
+    def recv_exact(n: int) -> bytes:
+        nonlocal buf
+        while len(buf) < n:
+            chunk = sock.recv(65536)
+            if not chunk:
+                raise EOFError("stream closed")
+            buf += chunk
+        out, buf = buf[:n], buf[n:]
+        return out
 
-    wall = time.monotonic() - wall_before
-    nic_after = nic_bytes(iface)
-    sum_after = totals()
-    cpu_after, rss_kib = cpu_and_rss(pid)
+    nic_before: tuple[int, int] | None = None
+    cpu_before = 0.0
+    rss_start = 0
+    wall_before = 0.0
+    prev_ts = 0.0
+    last_ts = 0.0
+    nic_after: tuple[int, int] | None = None
+    cpu_after = 0.0
+    rss_kib = 0
+    attributed_bytes = 0.0
+    unattributed_bytes = 0.0
+    frames = 0
 
+    print(f"Sampling {iface} via live.apps for {SECONDS}s — generate traffic now", flush=True)
+    deadline = time.monotonic() + SECONDS + 5.0
+    try:
+        while time.monotonic() < deadline:
+            try:
+                b0, b1 = recv_exact(2)
+            except (socket.timeout, EOFError):
+                continue
+            op = b0 & 0x0F
+            n = b1 & 0x7F
+            if n == 126:
+                n = struct.unpack("!H", recv_exact(2))[0]
+            elif n == 127:
+                n = struct.unpack("!Q", recv_exact(8))[0]
+            payload = recv_exact(n)
+            if op != 1:
+                continue
+            msg = json.loads(payload.decode())
+            if msg.get("channel") != "live.apps":
+                continue
+            now = time.monotonic()
+            # First frame is the subscribe snapshot covering an earlier tick;
+            # anchor the NIC/CPU/wall window here and integrate subsequent ticks.
+            if nic_before is None:
+                nic_before = nic_bytes(iface)
+                cpu_before, rss_start = cpu_and_rss(pid)
+                wall_before = now
+                prev_ts = now
+                deadline = wall_before + SECONDS
+                continue
+            dt = now - prev_ts
+            prev_ts = now
+            last_ts = now
+            nic_after = nic_bytes(iface)
+            cpu_after, rss_kib = cpu_and_rss(pid)
+            data = msg.get("data", {})
+            app_bps = sum(
+                int(a.get("down_bps", 0)) + int(a.get("up_bps", 0))
+                for a in data.get("apps", [])
+            )
+            unattr = data.get("unattributed", {})
+            unattr_bps = int(unattr.get("down_bps", 0)) + int(unattr.get("up_bps", 0))
+            attributed_bytes += (app_bps / 8.0) * dt
+            unattributed_bytes += (unattr_bps / 8.0) * dt
+            frames += 1
+    finally:
+        sock.close()
+
+    if nic_before is None or nic_after is None or frames == 0:
+        fail(f"live.apps did not advance (frames={frames})")
+
+    wall = last_ts - wall_before
+    status_after = http_get("/api/v1/status")
+
+    attributed_int = round(attributed_bytes)
+    unattributed_int = round(unattributed_bytes)
     nic_delta = (nic_after[0] - nic_before[0]) + (nic_after[1] - nic_before[1])
     if nic_delta <= 0:
         fail("interface counters did not advance; no traffic was captured")
-    attributed = sum_after["attributed"] - sum_before["attributed"]
-    unattributed = sum_after["unattributed"] - sum_before["unattributed"]
-    if attributed + unattributed <= 0:
-        fail("daemon rollups did not advance; check range=1h and recording state")
+    stream_total = attributed_int + unattributed_int
+    if stream_total <= 0:
+        fail(f"live.apps did not advance (frames={frames}, bytes={stream_total})")
 
     cpu_pct = 100.0 * (cpu_after - cpu_before) / wall if wall else 0.0
     print(f"Interface:        {iface}")
+    print(f"Frames sampled:   {frames} over {wall:.1f}s")
     print(f"Kernel bytes:     {nic_delta:,}")
-    print(f"Attributed bytes: {attributed:,}  ({percent(attributed, nic_delta):.1f}% of NIC)")
-    print(f"Unattributed:     {unattributed:,}  ({percent(unattributed, nic_delta):.1f}% of NIC)")
-    print(f"Daemon CPU:       {cpu_pct:.2f}% over {wall:.1f}s")
-    print(f"Daemon RSS:       {rss_kib:,} KiB")
     print(
-        f"Collector:        ebpf={status.get('ebpf')}, "
-        f"packets_seen={status.get('drops', {}).get('bpf_packets_seen', 0):,}"
+        f"Attributed bytes: {attributed_int:,}  "
+        f"({percent(attributed_int, stream_total):.1f}% of stream, "
+        f"{percent(attributed_int, nic_delta):.1f}% of NIC)"
+    )
+    print(
+        f"Unattributed:     {unattributed_int:,}  "
+        f"({percent(unattributed_int, stream_total):.1f}% of stream)"
+    )
+    print(f"Daemon CPU:       {cpu_pct:.2f}% over {wall:.1f}s")
+    print(f"Daemon RSS:       {rss_start:,} -> {rss_kib:,} KiB")
+    print(
+        f"Collector:        ebpf={status_after.get('ebpf')}, "
+        f"packets_seen={status_after.get('drops', {}).get('bpf_packets_seen', 0):,}, "
+        f"map_full={status_after.get('drops', {}).get('bpf_map_full', 0):,}"
     )
     return 0
 
